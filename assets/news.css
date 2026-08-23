@@ -1,0 +1,210 @@
+/* ===== 新闻数据汇总看板 - 样式（从原 index.html 内联样式迁移） ===== */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; font-family: -apple-system, "Microsoft YaHei", "PingFang SC", Arial, sans-serif; }
+body { background: #f7f8fa; }
+
+/* ===== 主视图（8 源 · 4 大类，参考 hermes news-hub；纯前端代理实时抓取 + 内置解析） ===== */
+.view-news { min-height: 100%; padding: 0 30px 28px; }  /* 顶部留白移入 .news-head，保证 sticky 初始即贴顶 */
+
+/* 大类分组：🔥 最新 / 📊 经济金融 / 🌱 土壤环保 / 🏗️ 规划建设，竖直排布，组内统一 2 列 */
+.news-group { max-width: 1050px; margin: 0 auto 26px; }
+.news-group:last-child { margin-bottom: 0; }
+.group-title {
+  display: flex; align-items: center; gap: 10px;
+  font-size: 17px; font-weight: 700; color: #1f2430;
+  margin-bottom: 14px; padding-left: 12px;
+  border-left: 4px solid #4e6ef2; line-height: 1.3;
+}
+.group-title .cnt {
+  font-size: 12px; font-weight: 400; color: #8a90a0;
+  background: #f0f2f7; border-radius: 10px; padding: 1px 9px;
+}
+.news-group.g-latest .group-title { border-left-color: #f05a4e; }
+.news-group.g-latest .news-list { grid-template-columns: 1fr; }
+.news-group.g-latest .news-source { display: flex; flex-direction: column; }
+.news-group.g-latest .news-source ul { height: 190px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #d5dae6 #f5f6fa; }
+/* 最新卡滚动条：细窄可见，可拖拽手工滚动（自动跑马灯与手工滚动共用原生 scrollTop） */
+.news-group.g-latest .news-source ul::-webkit-scrollbar { width: 6px; }
+.news-group.g-latest .news-source ul::-webkit-scrollbar-thumb { background: #d5dae6; border-radius: 3px; }
+.news-group.g-latest .news-source ul::-webkit-scrollbar-thumb:hover { background: #b9c0d4; }
+.news-group.g-latest .news-source ul::-webkit-scrollbar-track { background: transparent; }
+.news-group.g-latest .news-source li { cursor: pointer; }
+.news-group.g-latest .src-head { cursor: default; }
+.news-group.g-latest .src-head:hover { background: linear-gradient(90deg, #fdf3f2, #fff8f7); }
+.news-group.g-latest .src-head:hover .name { color: inherit; }
+.news-group.g-soil .group-title { border-left-color: #2e9e5b; }
+.news-group.g-urban .group-title { border-left-color: #f39c12; }
+
+/* 组内卡片网格：统一 2 列，同行等高（stretch 让卡片对齐，视觉整齐） */
+#newsList { display: block; }
+.news-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; align-items: stretch; }
+.news-head {
+  max-width: 1050px; margin: 0 auto 14px;
+  display: flex; align-items: center; gap: 10px;
+  /* 吸顶：页面纵向滚动时头部固定在最上方，不随内容滚走 */
+  position: sticky; top: 0; z-index: 50;
+  background: #f7f8fa;   /* 与页面背景一致，遮挡下方滚动内容 */
+  padding: 20px 0 16px;  /* 上下留白：顶部贴顶后有呼吸感，底部留白与内容分隔 */
+}
+/* 分隔线只在滚动吸顶后显示：顶部默认无分隔（视觉更干净），滚动后 JS 加 .is-stuck 触发 */
+.news-head.is-stuck { box-shadow: 0 1px 0 rgba(31,36,48,.06); }
+.news-head .title { font-size: 18px; font-weight: 700; color: #222; display: flex; align-items: center; gap: 8px; cursor: pointer; text-decoration: none; }
+/* 标题可点击（新标签页打开），但 hover 保持原样：不变色、无下划线 */
+.news-head .title:hover, .news-head .title:visited, .news-head .title:active { color: #222; text-decoration: none; }
+.news-head .updated { margin-left: auto; font-size: 13px; color: #9aa0ad; }
+.news-head .fetching { font-size: 12px; color: #4e6ef2; background: #eef1ff; padding: 2px 8px; border-radius: 10px; }
+.g-tag { font-size: 11px; font-weight: 400; padding: 1px 6px; border-radius: 4px; margin-left: 6px; }
+.g-tag.fin { color: #4e6ef2; background: #eef1ff; }
+.g-tag.soil { color: #2e9e5b; background: #e9f6ee; }
+.g-tag.urban { color: #e67e22; background: #fdf3e7; }
+
+/* 卡片 */
+.news-source {
+  background: #fff; border: 1px solid #ececec; border-radius: 12px;
+  overflow: hidden; box-shadow: 0 1px 3px rgba(31,36,48,.04);
+  transition: box-shadow .2s, transform .2s, border-color .2s;
+  height: 100%;         /* 撑满网格行高，同行卡片对齐等高 */
+  display: flex; flex-direction: column;
+}
+.news-source:hover { box-shadow: 0 6px 18px rgba(31,36,48,.09); transform: translateY(-2px); border-color: #dfe4f5; }
+.news-source .src-head {
+  display: flex; align-items: center; gap: 8px; padding: 11px 16px;
+  background: linear-gradient(90deg, #f6f8ff, #ffffff);
+  border-bottom: 1px solid #eef0f6;
+  font-weight: 600; font-size: 14px; color: #1f2430;
+  position: relative; cursor: pointer;
+  transition: background .2s;
+}
+.news-source .src-head:hover { background: linear-gradient(90deg, #edf1ff, #f8faff); }
+.news-source .src-head .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color .2s; }
+.news-source .src-head:hover .name { color: #4e6ef2; }
+
+.news-source ul { list-style: none; }
+.news-source li {
+  display: flex; align-items: center; gap: 12px; padding: 9px 16px;
+  font-size: 14px; line-height: 20px; border-bottom: 1px solid #f6f7f9; cursor: pointer; transition: background .15s;
+}
+.news-source li:last-child { border-bottom: none; }
+.news-source li:hover { background: #f5f7ff; }
+.news-source li .date { color: #9aa0ad; font-size: 12px; flex: none; width: 78px; white-space: nowrap; }
+.news-source li .tt { flex: 1; color: #222; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.news-source li .badge { font-size: 11px; color: #fff; background: #fe2d46; border-radius: 3px; padding: 1px 5px; flex: none; }
+.news-source .src-tag {
+  flex: none; font-size: 11px; color: #6b7280;
+  background: #f1f3f6; border-radius: 4px; padding: 1px 6px;
+  margin-left: auto;
+}
+
+/* 解读按钮：每条 item 右侧，点击后复制「{url}，解读下内容」并跳转 DeepSeek */
+.news-group.g-latest .news-source li .deepseek-btn {
+  flex: none; font-size: 11px; color: #4e6ef2; cursor: pointer;
+  background: #eef1ff; border: 1px solid #d8defc; border-radius: 6px;
+  padding: 1px 7px; white-space: nowrap;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.news-group.g-latest .news-source li .deepseek-btn:hover { background: #4e6ef2; color: #fff; border-color: #4e6ef2; }
+.news-group.g-latest .news-source li .deepseek-btn:active { transform: translateY(1px); }
+
+/* Snackbar 提示：底部居中，短暂显示后自动消失 */
+#snackbar {
+  position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%) translateY(20px);
+  background: rgba(31,36,48,.92); color: #fff; font-size: 13px;
+  padding: 10px 18px; border-radius: 8px; z-index: 9999;
+  opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s;
+}
+#snackbar.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.news-source li.empty { color: #b5bac4; cursor: default; justify-content: center; }
+.news-source li.empty:hover { background: none; }
+
+/* 底部：设置 + 数据来源 + 抓取说明 */
+.news-foot { max-width: 1050px; margin: 22px auto 0; }
+.news-foot .sec-title { font-size: 15px; font-weight: 700; color: #222; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+
+/* 设置：大标题行 + 单个卡片（内部 3 块并列：基本设置 / 解读提示词 / 数据获取说明） */
+.settings-card {
+  background: #fff; border: 1px solid #ececec; border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(31,36,48,.04);
+  margin-bottom: 18px; overflow: hidden;
+}
+.settings-block {
+  padding: 14px 18px;
+  border-bottom: 1px solid #f0f1f5;
+}
+.settings-block:last-child { border-bottom: none; }
+.settings-block .block-head {
+  font-size: 14px; font-weight: 700; color: #222;
+  margin-bottom: 10px; display: flex; align-items: center; gap: 8px;
+}
+.settings-block .settings {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 18px;
+}
+.settings-block .settings label { font-size: 13px; color: #444; display: flex; align-items: center; gap: 8px; }
+.settings-block .settings input[type=number] { width: 56px; padding: 4px 6px; border: 1px solid #d8dbe3; border-radius: 6px; font-size: 13px; }
+.settings-block .settings .hint { font-size: 12px; color: #9aa0ad; }
+.settings-block .settings .live-stat { font-size: 12px; color: #0a8f3c; background: #e6f7ec; padding: 2px 8px; border-radius: 10px; margin-left: auto; }
+
+/* 提示词块：分类标签 + 输入框，下方一个共享预览区 */
+.settings-block.prompt-section, .settings-block.note-section { background: #fbfcff; }
+.settings-block .prompt-body { display: flex; flex-direction: column; gap: 8px; }
+.settings-block .prompt-row { display: flex; align-items: center; gap: 10px; }
+.settings-block .prompt-cat {
+  flex: none; width: 84px; text-align: center; font-size: 12px; font-weight: 600;
+  padding: 3px 0; border-radius: 20px;
+  border: 1px solid transparent;
+  background: #f0f2f7; color: #6b7280;   /* 统一浅灰底，弱化存在感 */
+}
+.settings-block .prompt-cat.fin { background: #eef1ff; color: #4e6ef2; border-color: #d8defc; }
+.settings-block .prompt-cat.soil { background: #e9f6ee; color: #2e9e5b; border-color: #d3ebdd; }
+.settings-block .prompt-cat.urban { background: #fdf3e7; color: #d97706; border-color: #f8e3c8; }
+.settings-block .prompt-row input[type=text] {
+  flex: 1; padding: 6px 10px; border: 1px solid #d8dbe3; border-radius: 6px;
+  font-size: 13px; color: #333; min-width: 0;
+}
+.settings-block .prompt-row input[type=text]:focus { outline: none; border-color: #4e6ef2; box-shadow: 0 0 0 2px rgba(78,110,242,.12); }
+/* 共享预览：灰底浅色块，聚焦任一输入框时显示该分类拼接结果，点击可复制 */
+.settings-block .prompt-preview {
+  display: flex; gap: 8px; align-items: flex-start;
+  background: #f4f6fb; border: 1px dashed #d8ddef; border-radius: 8px;
+  padding: 8px 12px; margin-top: 2px;
+  cursor: pointer; user-select: all;
+  transition: background .15s, border-color .15s;
+}
+.settings-block .prompt-preview:hover { background: #edf1ff; border-color: #b9c4f2; }
+.settings-block .prompt-preview .prev-label { flex: none; font-size: 12px; color: #9aa0ad; padding-top: 1px; }
+.settings-block .prompt-preview .prev-text {
+  font-size: 12px; color: #444; line-height: 1.6;
+  word-break: break-all; white-space: pre-wrap;
+}
+.settings-block .prompt-hint { font-size: 12px; color: #9aa0ad; margin-top: 2px; }
+.settings-block .note-body { font-size: 12.5px; color: #5b6170; line-height: 1.7; }
+.settings-block .note-body b { color: #333; }
+.news-foot table { width: 100%; border-collapse: collapse; font-size: 13px; background: #fff; border: 1px solid #ececec; border-radius: 10px; overflow: hidden; }
+.news-foot th, .news-foot td { text-align: left; padding: 9px 14px; border-bottom: 1px solid #f2f3f7; vertical-align: top; }
+.news-foot th { background: #fafbff; font-weight: 600; color: #444; }
+.news-foot tr:last-child td { border-bottom: none; }
+.news-foot td.idx { color: #9aa0ad; width: 36px; }
+.news-foot td.name { color: #222; font-weight: 600; }
+.news-foot table tbody tr { cursor: pointer; transition: background .15s; }
+.news-foot table tbody tr:hover { background: #f5f7ff; }
+.news-foot td.lastsync { color: #9aa0ad; white-space: nowrap; width: 120px; }
+.news-foot td.url a { color: #4e6ef2; text-decoration: none; word-break: break-all; }
+.news-foot td.url a:hover { text-decoration: underline; }
+.news-foot td.ok { color: #0a8f3c; font-weight: 600; white-space: nowrap; width: 92px; }
+.news-foot td.no { color: #c0392b; font-weight: 600; white-space: nowrap; width: 92px; }
+
+/* 响应式：窄屏单列 */
+@media (max-width: 900px) {
+  .news-group .news-list { grid-template-columns: 1fr; }
+  .view-news { padding: 0 14px 24px; }
+  .news-head { padding-top: 12px; }  /* 窄屏顶部留白同步并入头部 */
+  .news-head, .news-group, .news-foot { max-width: 100%; }
+}
+
+/* clear all cache button row */
+.settings-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.btn-clear-cache {
+  font-size: 13px; color: #c0392b; background: #fdf0ee; border: 1px solid #f5c6bd;
+  padding: 5px 12px; border-radius: 8px; cursor: pointer;
+}
+.btn-clear-cache:hover { background: #fbe3df; }
+.btn-clear-cache:active { transform: translateY(1px); }

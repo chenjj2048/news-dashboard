@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>新闻数据汇总看板</title>
+<link rel="stylesheet" href="assets/news.css">
+</head>
+<body>
+  <div class="view-news">
+    <div class="news-head">
+      <a class="title" onclick="window.open(location.href,'_blank','noopener')" title="点击在新标签页打开本看板（跳出当前框架）">📰 新闻数据汇总看板</a>
+      <span class="updated" id="updated" title="最近一次成功联网抓取各源的时间">数据更新于 …</span>
+      <span class="fetching" id="fetching" style="display:none">抓取中…</span>
+    </div>
+    <div class="news-list" id="newsList"><!-- JS 注入 --></div>
+
+    <div class="news-foot">
+      <div class="sec-title">⚙️ 设置</div>
+      <div class="settings-card">
+        <div class="settings-block">
+          <div class="block-head">⚙️ 基本设置</div>
+          <div class="settings">
+            <label>每栏显示条数
+              <input type="number" id="maxInput" min="1" max="12" value="5">
+            </label>
+            <label>
+              <input type="checkbox" id="autoChk" checked>
+              每次加载自动联网获取最新
+            </label>
+            <span class="hint">经公共 CORS 代理实时抓取，无需运行任何服务</span>
+            <div class="settings-row">
+              <button type="button" id="clearCacheBtn" class="btn-clear-cache">🗑 清除全部缓存</button>
+              <span class="hint">清除后所有来源断开本地缓存，下次联网重新抓取</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-block prompt-section">
+          <div class="block-head">💬 解读提示词（按来源分类，可自定义）</div>
+          <div class="prompt-body" id="promptBody">
+            <div class="prompt-row">
+              <label class="prompt-cat fin">📊 经济金融</label>
+              <input type="text" id="promptFin" placeholder="选填：补充解读要求" data-cat="fin">
+            </div>
+            <div class="prompt-row">
+              <label class="prompt-cat soil">🌱 土壤环保</label>
+              <input type="text" id="promptSoil" placeholder="选填：补充解读要求" data-cat="soil">
+            </div>
+            <div class="prompt-row">
+              <label class="prompt-cat urban">🏗️ 规划建设</label>
+              <input type="text" id="promptUrban" placeholder="选填：补充解读要求" data-cat="urban">
+            </div>
+            <div class="prompt-preview" id="promptPreview" title="点击复制当前拼接结果">
+              <span class="prev-label">预览：</span>
+              <span class="prev-text" id="previewText">聚焦上方任一输入框，此处实时显示拼接结果</span>
+            </div>
+            <div class="prompt-hint">拼接格式：{url}，标题：{示例新闻标题}，解读下内容。{提示词} —— 聚焦对应输入框实时预览，点击预览可复制。</div>
+          </div>
+        </div>
+
+        <div class="settings-block note-section">
+          <div class="block-head">📖 数据获取说明</div>
+          <div class="note-body" id="noteBox"></div>
+        </div>
+      </div>
+
+      <div class="sec-title">📋 数据来源（点击名称跳转原始页面 · 本次实时抓取状态）</div>
+      <table>
+        <thead><tr><th>#</th><th>数据源</th><th>原始来源 URL</th><th>本次抓取</th><th>上次成功获取</th></tr></thead>
+        <tbody id="srcTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 解读 Snackbar：复制成功提示（短暂显示后自动消失） -->
+  <div id="snackbar" role="status" aria-live="polite"></div>
+
+  <!-- 数据获取层：统一注册表 + 各数据源（每源一文件） -->
+  <script src="sources/registry.js"></script>
+  <script src="sources/nifd.js"></script>
+  <script src="sources/pbc.js"></script>
+  <script src="sources/stats.js"></script>
+  <script src="sources/mof.js"></script>
+  <script src="sources/soil.js"></script>
+  <script src="sources/shsoil.js"></script>
+  <script src="sources/ghzyj.js"></script>
+  <script src="sources/pudongghj.js"></script>
+
+  <!-- 页面渲染与交互（内嵌）：只负责「展示 + 交互」，数据获取/分组定义均来自 NewsRegistry -->
+  <script>
+  (function () {
+    'use strict';
+
+    // ============ 依赖注入：数据层（registry）提供的只读接口 ============
+    const Registry = window.NewsRegistry;   // 数据获取 + 分组元信息 + 工具函数的唯一入口
+    const SOURCES = Registry.list();        // 全部数据源定义（注册顺序 = 显示顺序）
+    const GROUPS  = Registry.GROUPS;        // 分组元信息（最新/经济金融/土壤环保/规划建设）
+
+    // ============ localStorage 键名集中管理（避免魔法字符串散落） ============
+    const STORAGE_KEY = {
+      maxPerSource: 'news_max',   // 每栏显示条数
+      autoOnline:   'news_auto',  // 是否每次加载自动联网
+      prompts:      'news_prompts'  // 解读提示词（按分类，JSON 格式）
+    };
+
+    // ============ 解读提示词（按分类，用户可自定义） ============
+    // localStorage 存 JSON：{ fin: "...", soil: "...", urban: "..." }
+    // 空字符串或无此键 → 回退默认提示词
+    const DEFAULT_PROMPTS = {
+      fin:   '',
+      soil:  '',
+      urban: ''
+    };
+    function loadPrompts() {
+      try { return Object.assign({}, DEFAULT_PROMPTS, JSON.parse(localStorage.getItem(STORAGE_KEY.prompts) || '{}')); }
+      catch (e) { return Object.assign({}, DEFAULT_PROMPTS); }
+    }
+    function savePrompts(prompts) {
+      localStorage.setItem(STORAGE_KEY.prompts, JSON.stringify(prompts));
+    }
+
+    // ============ 用户设置（持久化到 localStorage） ============
+    let MAX_PER_SOURCE = clampInt(localStorage.getItem(STORAGE_KEY.maxPerSource), 5, 1, 12); // 每栏显示条数（1~12）
+    let AUTO_ONLINE    = localStorage.getItem(STORAGE_KEY.autoOnline) !== '0';            // 是否每次加载自动联网
+
+    // ============ 本次加载的实时抓取结果（渲染时的"实时 > 缓存"优先级数据） ============
+    let liveItems = {};        // 源 id -> 本次实时抓到的 items 数组
+
+    // 把用户输入钳制到 [lo, hi] 区间，非法值回退默认 def
+    function clampInt(value, defaultValue, min, max) {
+      let n = parseInt(value, 10);
+      if (isNaN(n)) n = defaultValue;
+      return Math.max(min, Math.min(max, n));
+    }
+
+    // ============ 视图数据组装：实时 > localStorage缓存 > 空；按 GROUPS×SOURCES 顺序 ============
+    // 职责：只"组装"渲染所需的扁平结构，不负责抓取（抓取在 loadNews 的 fetchItems）
+    function getMerged() {
+      const viewData = [];
+
+      // 1) 按分组顺序，逐个源取数据（优先级：本次实时 > 本地缓存 > 空）
+      for (const group of GROUPS) {
+        for (const source of SOURCES) {
+          if (source.group !== group.id) continue;
+          let items = [];
+          const cached = Registry.loadCache(source.id);
+          if (cached && cached.items.length) items = cached.items;          // 有缓存用缓存
+          if (liveItems[source.id] && liveItems[source.id].length) items = liveItems[source.id]; // 本次实时优先
+          viewData.push({ id: source.id, name: source.name, url: source.url, items, group: source.group });
+        }
+      }
+
+      // 2) 「🔥 最新」栏：跨所有源合并、按标题去重、按日期倒序，收近 LATEST_WINDOW_DAYS 天内的条目
+      const latestPool = [];
+      const seenTitles = new Set();
+      for (const source of viewData) {
+        for (const item of (source.items || [])) {
+          const titleKey = (item.title || '').trim();
+          if (!titleKey || seenTitles.has(titleKey)) continue;   // 空标题或重复标题跳过
+          seenTitles.add(titleKey);
+          latestPool.push({ title: item.title, url: item.url || source.url, date: item.date || '', srcName: source.name, srcGroup: source.group });
+        }
+      }
+      latestPool.sort((a, b) => (parseDate(b.date) - parseDate(a.date)));  // 日期倒序
+
+      // 近 N 天窗口过滤：无日期的剔除；若过滤后一条不剩，则回退用全部（避免空栏）
+      const latestWindowMs = Registry.WINDOW.LATEST_WINDOW_DAYS * 86400000;
+      const nowTs = Date.now();
+      const withinWindow = latestPool.filter(item => {
+        const t = parseDate(item.date);
+        if (!t) return false;
+        return t >= nowTs - latestWindowMs && t <= nowTs + 86400000;   // 容忍 1 天时差
+      });
+      const finalPool = withinWindow.length ? withinWindow : latestPool;
+
+      // 3) 把「最新」栏作为第一组插到最前
+      viewData.unshift({
+        id: 'latest', name: '🔥 最新', url: '',
+        items: finalPool.slice(0, Registry.WINDOW.LATEST_MAX_ITEMS).map(item => ({
+          title: item.title, url: item.url, date: item.date, srcName: item.srcName, srcGroup: item.srcGroup
+        })),
+        group: 'latest'
+      });
+      return viewData;
+    }
+
+    // 解析日期字符串 → 毫秒时间戳（用于排序/窗口过滤；无日期返回 0）
+    // 兼容 YYYY-MM-DD / YYYY/MM/DD / YYYY.MM.DD（各源可能日期分隔符不同）
+    function parseDate(dateStr) {
+      const m = /^(\d{4})[-/ .](\d{1,2})[-/ .](\d{1,2})/.exec((dateStr || '').trim());
+      return m ? +new Date(+m[1], +m[2] - 1, +m[3]) : 0;
+    }
+
+    // HTML 转义：防止标题/URL 中的特殊字符破坏页面结构（XSS 防护）
+    function escapeHtml(text) {
+      return String(text == null ? '' : text).replace(/[&<>"]/g, ch =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    }
+
+    // ============ 渲染：新闻卡片区 ============
+    // 单个源卡片 → HTML。带 data-src-id 定位，便于增量替换某一片；
+    // li 与 src-head 用 data-url 承载跳转地址，由事件委托统一处理（无内联 onclick）
+    function buildCardHTML(source) {
+      const items = source.id === 'latest'
+        ? (source.items || [])                                  // 「最新」栏显示全部（跑马灯内部滚动）
+        : (source.items || []).slice(0, MAX_PER_SOURCE);        // 其余源按用户设置条数截断
+      const rows = items.length ? items.map(item => {
+        const url = item.url || source.url;
+        const badge = Registry.isRecent(item.date) ? '<span class="badge">新</span>' : '';
+        const srcTag = item.srcName ? '<span class="src-tag">' + escapeHtml(item.srcName) + '</span>' : '';
+        const urlAttr = url ? ' data-url="' + escapeHtml(url) + '"' : '';
+        // 每条 item 右侧带「解读」按钮：仅最新栏显示
+        // 复制内容：链接 + 标题 + 该来源分类对应的自定义提示词（或默认「解读下内容」）
+        const srcGroup = item.srcGroup || '';
+        const dsBtn = source.id === 'latest'
+          ? '<span class="deepseek-btn" data-deepseek="1" data-cat="' + srcGroup + '" title="复制链接并跳转 DeepSeek 解读">解读</span>' : '';
+        return '<li' + urlAttr + ' title="' + escapeHtml(item.title) + '" data-cat="' + srcGroup + '">' +
+            '<span class="date">' + (item.date || '') + '</span>' +
+            '<span class="tt">' + escapeHtml(item.title) + '</span>' + badge + srcTag + dsBtn +
+          '</li>';
+      }).join('') : '<li class="empty">（暂无 / 抓取失败）</li>';
+      const headUrlAttr = source.url ? ' data-url="' + escapeHtml(source.url) + '" title="打开：' + escapeHtml(source.url) + '"' : '';
+      return '<div class="news-source" data-src-id="' + escapeHtml(source.id) + '">' +
+        '<div class="src-head"' + headUrlAttr + '>' +
+          '<span class="name">' + escapeHtml(source.name) + '</span>' +
+        '</div>' +
+        (source.id === 'latest'
+          ? '<ul><div class="m-track">' + rows + '</div></ul>'   // 跑马灯：内层轨道容器，JS 移动它实现滚动
+          : '<ul>' + rows + '</ul>') +
+      '</div>';
+    }
+
+    // 用最新组装结果替换指定源的卡片 DOM（增量刷新某一片，不重建整页）。
+    // outerHTML 替换会销毁旧卡片（其挂载的跑马灯监听同步失效），latest 需重启跑马灯。
+    function updateCard(sourceView) {
+      const container = document.querySelector('.news-source[data-src-id="' + sourceView.id + '"]');
+      if (!container) return;
+      container.outerHTML = buildCardHTML(sourceView);
+      if (sourceView.id === 'latest') startMarquee();
+    }
+
+    function renderNews(viewData) {
+      const listContainer = document.getElementById('newsList');
+      const sourcesByGroup = {};
+      for (const source of viewData) (sourcesByGroup[source.group] = sourcesByGroup[source.group] || []).push(source);
+      listContainer.innerHTML = GROUPS.map(group => {
+        const groupSources = sourcesByGroup[group.id] || [];
+        if (!groupSources.length) return '';
+        return '<div class="news-group ' + group.cls + '">' +
+          '<div class="group-title">' + group.name + '<span class="cnt">' + groupSources.length + ' 源</span></div>' +
+          '<div class="news-list">' + groupSources.map(source => buildCardHTML(source)).join('') + '</div>' +
+        '</div>';
+      }).join('');
+      requestAnimationFrame(() => startMarquee());   // 等 DOM 就绪后再启动跑马灯
+    }
+
+    // ============ 渲染：底部「数据来源」表格 ============
+    // 只列真实数据源（SOURCES），不含「🔥 最新」跨源聚合视图（它不是数据源，顶部已有独立卡片）
+    function renderSourceTable() {
+      const tableBody = document.getElementById('srcTableBody');
+      tableBody.innerHTML = SOURCES.map((source, index) => {
+        const isLive = liveItems[source.id] && liveItems[source.id].length;
+        const statusCell = isLive ? '<td class="ok">✓ 实时</td>' : '<td class="no">✗ 用缓存</td>';
+        const cached = Registry.loadCache(source.id);
+        const lastSyncText = (cached && cached.items && cached.items.length) ? relativeTime(cached.ts) : '暂无记录';
+
+        const groupMeta = Registry.groupMeta(source.group);   // 分组标签（财经/土壤/规划）
+        const groupTag = (groupMeta && groupMeta.tag)
+          ? '<span class="g-tag ' + groupMeta.tagCls + '">' + groupMeta.tag + '</span>' : '';
+
+        const urlCell = '<td class="url"><a href="' + escapeHtml(source.url) + '" target="_blank" rel="noopener">' + escapeHtml(source.url) + '</a></td>';
+        const rowAttr = ' data-url="' + escapeHtml(source.url) + '" title="点击查看原始页面：' + escapeHtml(source.url) + '"';
+
+        return '<tr' + rowAttr + '>' +
+          '<td class="idx">' + (index + 1) + '</td>' +
+          '<td class="name">' + escapeHtml(source.name) + groupTag + '</td>' +
+          urlCell +
+          statusCell +
+          '<td class="lastsync">' + lastSyncText + '</td>' +
+        '</tr>';
+      }).join('');
+
+      const noteBox = document.getElementById('noteBox');
+      noteBox.innerHTML = '<b>数据获取方式：</b>页面通过公共 CORS 代理实时抓取各官方站点原始页面，并在本机用内置规则解析（<b>无需启动任何服务，直接打开本页即可</b>）。' +
+        '若代理被网络环境拦截、或某站点有反爬，则该源自动使用上次成功抓取的本地缓存。点击来源名称可查看原始页面。';
+
+    }
+
+    // ============ 事件委托（替代内联 onclick）：卡片区 + 数据来源表格 ============
+    document.getElementById('newsList').addEventListener('click', e => {
+      const dsBtn = e.target.closest('[data-deepseek]');
+      if (dsBtn) {
+        // 「解读」按钮：取所在 li 的 URL + 标题 + 该分类的自定义提示词，复制并跳转 DeepSeek
+        const li = dsBtn.closest('li[data-url]');
+        const url = li && li.getAttribute('data-url');
+        const title = li && (li.getAttribute('title') || '');
+        const cat = dsBtn.getAttribute('data-cat') || dsBtn.closest('li[data-cat]')?.getAttribute('data-cat') || '';
+        const PROMPTS = loadPrompts();
+        const suffix = (PROMPTS[cat] || '').trim();   // 自定义提示词为追加内容，可留空
+        if (!url) { showSnackbar('当前条目没有可用链接'); return; }
+        // 拼接格式（与设置区预览一致）：{url}，标题：{标题}，解读下内容。{提示词}
+        const prompt = url + (title ? '，标题：' + title : '') + '，解读下内容。' + suffix;
+        copyText(prompt);
+        showSnackbar('已复制，可去 DeepSeek 粘贴');
+        window.open('https://chat.deepseek.com', '_blank', 'noopener');
+        return;
+      }
+      const linkEl = e.target.closest('[data-url]');
+      if (linkEl && linkEl.getAttribute('data-url')) window.open(linkEl.getAttribute('data-url'), '_blank', 'noopener');
+    });
+    document.getElementById('srcTableBody').addEventListener('click', e => {
+      if (e.target.closest('a')) return;   // URL 链接自行处理，不冒泡到行点击
+      const rowEl = e.target.closest('tr[data-url]');
+      if (!rowEl) return;
+      window.open(rowEl.getAttribute('data-url'), '_blank', 'noopener');
+    });
+
+    // Snackbar：底部短暂提示「已复制」信息，3 秒后自动消失
+    let snackbarTimer = null;
+    function showSnackbar(message) {
+      const el = document.getElementById('snackbar');
+      if (!el) return;
+      el.textContent = message;
+      el.classList.add('show');
+      clearTimeout(snackbarTimer);
+      snackbarTimer = setTimeout(() => el.classList.remove('show'), 3000);
+    }
+
+    // 复制文本到剪贴板：优先 Clipboard API；file:// 等非安全上下文不可用时回退 textarea+execCommand
+    function copyText(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(() => legacyCopy(text));
+      } else {
+        legacyCopy(text);
+      }
+    }
+    function legacyCopy(text) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0;';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch (e) {}
+    }
+
+    // 右上角灰色文字：数据更新于 xx 前（取各源缓存中最近一次成功抓取时间）
+    function renderUpdatedTime() {
+      const el = document.getElementById('updated');
+      if (!el) return;
+      let latestTs = 0;
+      for (const source of SOURCES) {
+        const cached = Registry.loadCache(source.id);
+        if (cached && cached.ts > latestTs) latestTs = cached.ts;
+      }
+      el.textContent = latestTs > 0 ? '数据更新于 ' + relativeTime(latestTs) : '数据更新于 暂无记录';
+    }
+
+    // 相对时间：刚刚 / X 分钟前 / X 小时前 / X 天前 / X 天 Y 小时前
+    function relativeTime(timestamp) {
+      if (!timestamp) return '暂无记录';
+      let diff = Date.now() - timestamp;
+      if (diff < 0) diff = 0;
+      const minutes = Math.floor(diff / 60000);
+      if (minutes < 1) return '刚刚';
+      if (minutes < 60) return minutes + ' 分钟前';
+      const hours = Math.floor(minutes / 60);
+      if (hours < 24) return hours + ' 小时前';
+      const days = Math.floor(hours / 24);
+      const remainingHours = hours % 24;
+      return remainingHours > 0 ? (days + ' 天 ' + remainingHours + ' 小时前') : (days + ' 天前');
+    }
+
+    // ============ 「🔥 最新」卡片跑马灯：内部自动缓慢滚动，悬停暂停，滚到底后回顶 ============
+    let marqueeRaf = null;    // 当前 requestAnimationFrame id，用于停止
+    let marqueeCard = null;   // 当前跑马灯卡片元素，用于清理事件监听
+    function startMarquee() {
+      stopMarquee();
+      const card = document.querySelector('.g-latest .news-source');
+      if (!card) return;
+      const list = card.querySelector('ul');
+      if (!list || !list.children.length) return;
+      if (list.scrollHeight <= list.clientHeight) return;   // 内容未超出可视高度则无需滚动
+
+      const MAX_OFFSET = list.scrollHeight - list.clientHeight;  // 最大可滚动距离（px）
+      const SPEED = 20;              // 滚动速度：像素/秒
+      const PAUSE_BOTTOM = 2600;     // 滚到底后停留 ms 再回到顶部
+      const RESUME_DELAY = 1500;     // 用户停止手动滚动后，等待 ms 再恢复自动滚动
+
+      let offset = 0;                 // 当前滚动位置（px）
+      let direction = 1;              // 1=向下滚，0=停在底部
+      let hoverPaused = false;        // 鼠标悬停时暂停
+      let userIsScrolling = false;    // 用户正在手动滚动（滚轮/拖拽）
+      let resumeTimer = null;         // 手动滚动结束后的恢复定时器
+      let lastProgramOffset = list.scrollTop;   // 上次程序设置的滚动位置（用于区分程序/用户滚动）
+      let lastFrameTime = performance.now();
+
+      // scroll 事件：程序设置 scrollTop 也会触发。若当前位置≈程序设置值则忽略，否则视为用户手动滚动
+      function handleScroll() {
+        if (Math.abs(list.scrollTop - lastProgramOffset) < 1) return;   // 程序滚动，忽略
+        offset = list.scrollTop;
+        direction = offset >= MAX_OFFSET ? 0 : 1;
+        userIsScrolling = true;
+        clearTimeout(resumeTimer);
+        resumeTimer = setTimeout(() => {
+          userIsScrolling = false;
+          offset = list.scrollTop;   // 记录用户停止位置，从这继续
+          lastFrameTime = performance.now();
+        }, RESUME_DELAY);
+      }
+      list.addEventListener('scroll', handleScroll);
+
+      // 每帧推进滚动：dt 按实际流逝时间计算，保证不同帧率下速度一致
+      function frame(now) {
+        if (!marqueeRaf) return;   // 已被 stop 清除
+        if (!hoverPaused && !userIsScrolling) {
+          const dt = (now - lastFrameTime) / 1000;
+          lastFrameTime = now;
+          offset += direction * SPEED * dt;
+          if (offset >= MAX_OFFSET) {
+            offset = MAX_OFFSET;
+            direction = 0;
+            setTimeout(() => { direction = 1; offset = 0; lastProgramOffset = 0; list.scrollTop = 0; }, PAUSE_BOTTOM);
+          }
+          lastProgramOffset = offset;   // 先记录，再设置（scroll 事件异步触发时能正确比对）
+          list.scrollTop = offset;
+        } else {
+          lastFrameTime = now;
+        }
+        marqueeRaf = requestAnimationFrame(frame);
+      }
+      marqueeRaf = requestAnimationFrame(frame);
+      marqueeCard = card;
+
+      // 鼠标进入暂停、移出继续
+      function handleMouseEnter() { hoverPaused = true; lastFrameTime = performance.now(); }
+      function handleMouseLeave() {
+        hoverPaused = false;
+        lastFrameTime = performance.now();
+        if (direction === 0) { direction = 1; offset = 0; lastProgramOffset = 0; list.scrollTop = 0; }  // 暂停期间已到底 → 回顶继续
+      }
+      card.addEventListener('mouseenter', handleMouseEnter);
+      card.addEventListener('mouseleave', handleMouseLeave);
+      // 把清理所需的信息挂在卡片上，stopMarquee 时统一移除
+      marqueeCard._marqueeHandlers = { handleMouseEnter, handleMouseLeave, handleScroll, list };
+    }
+    function stopMarquee() {
+      if (marqueeRaf) { cancelAnimationFrame(marqueeRaf); marqueeRaf = null; }
+      if (marqueeCard) {
+        try {
+          const handlers = marqueeCard._marqueeHandlers;
+          if (handlers) {
+            marqueeCard.removeEventListener('mouseenter', handlers.handleMouseEnter);
+            marqueeCard.removeEventListener('mouseleave', handlers.handleMouseLeave);
+            if (handlers.list) handlers.list.removeEventListener('scroll', handlers.handleScroll);
+            delete marqueeCard._marqueeHandlers;
+          }
+        } catch (e) {}
+        marqueeCard = null;
+      }
+    }
+
+    // ============ 抓取调度：按代理并行抓取，每完成一源回调一次进度 ============
+    // 多代理并行：按代理数把源均分桶，每桶固定一个「首选代理」并在桶内串行抓取，
+    // 各桶之间用 Promise.all 并行 —— 实现「不同代理并发、同一代理不并发」，
+    // 避免同时打爆单个代理而触发限流/封禁；单代理失败时才回退其他代理（量少，风险可控）。
+    // onProgress(done, total)：每完成一个源回调一次，供 UI 更新「抓取中 n/N」。
+    // 返回：本次实时抓取结果 { liveItems }
+    // 各桶之间用 Promise.all 并行 —— 实现「不同代理并发、同一代理不并发」，
+    // 避免同时打爆单个代理而触发限流/封禁；单代理失败时才回退其他代理（量少，风险可控）。
+    // 增量刷新：任一源抓取完成即更新「该源卡片」→ 同时刷新「🔥 最新」+ 底部状态，不必等全部抓完。
+    function refreshIncremental(changedId) {
+      const viewData = getMerged();                       // 实时>缓存>空，每期间算一次
+      updateCard(viewData[0]);                            // 最新为第 0 项，跨源聚合，任一源变化都可能影响
+      const changed = viewData.find(v => v.id === changedId);
+      if (changed) updateCard(changed);                   // 本次抓到的这一片
+      renderSourceTable();
+      renderUpdatedTime();
+    }
+    async function fetchAllSources(force, onProgress) {
+      const result = { liveItems: {} };
+      const total = SOURCES.length;
+      const proxyCount = Registry.PROXY_COUNT;
+      const buckets = Array.from({ length: proxyCount }, () => []);
+      SOURCES.forEach((source, i) => buckets[i % proxyCount].push({ source, preferred: i % proxyCount }));
+
+      let done = 0;   // JS 单线程事件循环，各桶回调同步递增 done，天然无竞争
+      await Promise.all(buckets.map(bucket => (async () => {
+        for (const { source, preferred } of bucket) {
+          const items = await Registry.fetchItems(source, force, preferred);
+          done++;
+          if (items) result.liveItems[source.id] = items;
+          if (onProgress) onProgress(done, total, source.id);   // 拉到一源即回报，触发增量刷新
+        }
+      })()));
+      return result;
+    }
+
+    // 头部「抓取中…」提示：显示时按进度更新文本「抓取中 n/N…」（带进度），结束/降级时消隐
+    function showFetching(visible, done, total) {
+      const el = document.getElementById('fetching');
+      if (!el) return;
+      el.style.display = visible ? 'inline' : 'none';
+      if (visible) {
+        el.textContent = (total && total > 0) ? ('抓取中 ' + done + '/' + total + '…') : '抓取中…';
+      }
+    }
+
+    // ============ 启动：首屏渲染（不空白）→ 联网抓取 → 合并一次 → 重渲染 ============
+    // force=true 忽略 1 小时缓存强制联网；false 仅当源超 1 小时且无缓存时才联网
+    async function loadNews(force) {
+      // 1) 先用缓存/历史数据渲染一次，避免首屏空白
+      const initialView = getMerged();
+      renderNews(initialView);
+      renderSourceTable();
+      renderUpdatedTime();
+      if (!AUTO_ONLINE && !force) return;
+
+      // 2) 联网抓取全部源，右上角实时显示进度
+      liveItems = {};
+      showFetching(true, 0, SOURCES.length);
+      const result = await fetchAllSources(force, (done, total, srcId) => {
+        showFetching(true, done, total);            // 进度 n/N
+        if (srcId) refreshIncremental(srcId);       // 每拉到一源即增量刷新该片 + 最新栏
+      });
+      liveItems = result.liveItems;
+      showFetching(false);
+
+      // 3) 用合并后的实时数据重渲染（getMerged 每周期只算一次，避免重复计算）
+      const refreshedView = getMerged();
+      renderNews(refreshedView);
+      renderSourceTable();
+      renderUpdatedTime();
+    }
+
+    // ============ 设置交互 ============
+    document.getElementById('maxInput').addEventListener('input', e => {
+      MAX_PER_SOURCE = clampInt(e.target.value, 5, 1, 12);
+      localStorage.setItem(STORAGE_KEY.maxPerSource, MAX_PER_SOURCE);
+      renderNews(getMerged());
+    });
+    document.getElementById('autoChk').addEventListener('change', e => {
+      AUTO_ONLINE = e.target.checked;
+      localStorage.setItem(STORAGE_KEY.autoOnline, AUTO_ONLINE ? '1' : '0');
+      loadNews();   // 切换自动加载时仍按 1 小时缓存间隔判断，不强制
+    });
+    // 「清除全部缓存」：清空所有来源的本地缓存，并即时以空数据重渲染（下次联网重新抓取）
+    document.getElementById('clearCacheBtn').addEventListener('click', () => {
+      Registry.clearAllCache();
+      liveItems = {};
+      renderNews(getMerged());
+      renderSourceTable();
+      renderUpdatedTime();
+      showSnackbar('已清除全部来源的本地缓存');
+    });
+    document.getElementById('maxInput').value = MAX_PER_SOURCE;
+    document.getElementById('autoChk').checked = AUTO_ONLINE;
+
+    // ============ 解读提示词：加载已存值填充输入框，输入时实时保存并更新预览 ============
+    // ============ 解读提示词：加载已存值填充输入框，聚焦时实时预览拼接结果 ============
+    // 拼接格式（与「解读」按钮实际复制到 DeepSeek 的内容一致）：
+    //   {url}，标题：{示例新闻标题}，解读下内容。{提示词}
+    // 预览用示例链接/标题展示格式；聚焦哪个输入框就预览哪个分类，输入时实时刷新
+    const PREVIEW_SAMPLE = { url: 'https://example.com/news/123', title: '示例新闻标题' };
+    let activeCat = null;   // 当前聚焦的提示词分类
+
+    function buildPrompt(cat) {
+      const prompts = loadPrompts();
+      const suffix = (prompts[cat] || '').trim();   // 提示词是追加内容，可为空
+      return PREVIEW_SAMPLE.url + '，标题：' + PREVIEW_SAMPLE.title + '，解读下内容。' + suffix;
+    }
+    function updatePreview(cat) {
+      const textEl = document.getElementById('previewText');
+      if (textEl) textEl.textContent = buildPrompt(cat);
+    }
+    function clearPreview() {
+      const textEl = document.getElementById('previewText');
+      if (textEl) textEl.textContent = '聚焦上方任一输入框，此处实时显示拼接结果';
+    }
+
+    const PROMPTS = loadPrompts();
+    for (const el of document.querySelectorAll('#promptBody input[data-cat]')) {
+      const cat = el.getAttribute('data-cat');
+      el.value = PROMPTS[cat] || '';
+      el.addEventListener('input', () => {
+        const cur = loadPrompts();
+        cur[cat] = el.value.trim();
+        savePrompts(cur);
+        if (activeCat === cat) updatePreview(cat);   // 仅焦点所在输入框实时刷新预览
+      });
+      el.addEventListener('focus', () => { activeCat = cat; updatePreview(cat); });
+      el.addEventListener('blur', () => {
+        if (activeCat === cat) { activeCat = null; clearPreview(); }
+      });
+    }
+
+    // 点击预览块：复制当前聚焦分类的拼接结果（无焦点时提示）
+    const promptPreviewEl = document.getElementById('promptPreview');
+    if (promptPreviewEl) {
+      promptPreviewEl.addEventListener('click', () => {
+        if (!activeCat) { showSnackbar('请先聚焦任一提示词输入框'); return; }
+        copyText(buildPrompt(activeCat));
+        showSnackbar('已复制拼接后的完整字符串');
+      });
+    }
+
+    // 吸顶分隔线：仅在页面滚动（头部吸顶）后显示，滚回顶部时隐藏
+    function updateStuckState() {
+      const head = document.querySelector('.news-head');
+      if (head) head.classList.toggle('is-stuck', window.scrollY > 0);
+    }
+    window.addEventListener('scroll', updateStuckState, { passive: true });
+    updateStuckState();
+
+    loadNews();
+  })();
+  </script>
+</body>
+</html>
