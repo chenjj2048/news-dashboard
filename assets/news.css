@@ -33,6 +33,7 @@ body { background: #f7f8fa; }
 .news-group.g-latest .src-head:hover { background: linear-gradient(90deg, #fdf3f2, #fff8f7); }
 .news-group.g-latest .src-head:hover .name { color: inherit; }
 .news-group.g-soil .group-title { border-left-color: #2e9e5b; }
+.news-group.g-huanbao .group-title { border-left-color: #17a2b8; }
 .news-group.g-urban .group-title { border-left-color: #f39c12; }
 
 /* 组内卡片网格：统一 2 列，同行等高（stretch 让卡片对齐，视觉整齐） */
@@ -56,7 +57,12 @@ body { background: #f7f8fa; }
 .g-tag { font-size: 11px; font-weight: 400; padding: 1px 6px; border-radius: 4px; margin-left: 6px; }
 .g-tag.fin { color: #4e6ef2; background: #eef1ff; }
 .g-tag.soil { color: #2e9e5b; background: #e9f6ee; }
+.g-tag.huanbao { color: #17a2b8; background: #e4f4f7; }
 .g-tag.urban { color: #e67e22; background: #fdf3e7; }
+/* 分块标签（底部表格）：块源行标识，灰底弱化 */
+.g-tag.block-tag { color: #6b7280; background: #f0f2f7; }
+/* 底部表格：块源名称缩进，视觉上归属同一父源 */
+.block-indent { display: inline-block; padding-left: 14px; }
 
 /* 卡片 */
 .news-source {
@@ -102,6 +108,19 @@ body { background: #f7f8fa; }
   padding: 1px 7px; white-space: nowrap;
   transition: background .15s, color .15s, border-color .15s;
 }
+
+/* 「查看更多」banner：上海市生态环境局组底部水平一条，点击跳转页面 A（shhj_all.html 全部公文） */
+.more-banner {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  margin: 14px auto 2px; padding: 9px 18px;
+  background: #f4f5f7;
+  border: 1px solid #e2e4e9; border-radius: 10px;
+  color: #6b7280; font-size: 13.5px; font-weight: 600; cursor: pointer;
+  transition: background .15s, border-color .15s;
+}
+.more-banner:hover { background: #eceef1; border-color: #d0d3da; }
+.more-banner small { font-size: 11.5px; font-weight: 400; color: #9aa0ad; }
+.more-banner .more-arrow { font-size: 13px; color: #8a90a0; }
 .news-group.g-latest .news-source li .deepseek-btn:hover { background: #4e6ef2; color: #fff; border-color: #4e6ef2; }
 .news-group.g-latest .news-source li .deepseek-btn:active { transform: translateY(1px); }
 
@@ -148,13 +167,14 @@ body { background: #f7f8fa; }
 .settings-block .prompt-body { display: flex; flex-direction: column; gap: 8px; }
 .settings-block .prompt-row { display: flex; align-items: center; gap: 10px; }
 .settings-block .prompt-cat {
-  flex: none; width: 84px; text-align: center; font-size: 12px; font-weight: 600;
+  flex: none; width: 120px; text-align: center; font-size: 12px; font-weight: 600;
   padding: 3px 0; border-radius: 20px;
   border: 1px solid transparent;
   background: #f0f2f7; color: #6b7280;   /* 统一浅灰底，弱化存在感 */
 }
 .settings-block .prompt-cat.fin { background: #eef1ff; color: #4e6ef2; border-color: #d8defc; }
 .settings-block .prompt-cat.soil { background: #e9f6ee; color: #2e9e5b; border-color: #d3ebdd; }
+.settings-block .prompt-cat.huanbao { background: #e4f4f7; color: #17a2b8; border-color: #c5e8ee; }
 .settings-block .prompt-cat.urban { background: #fdf3e7; color: #d97706; border-color: #f8e3c8; }
 .settings-block .prompt-row input[type=text] {
   flex: 1; padding: 6px 10px; border: 1px solid #d8dbe3; border-radius: 6px;
@@ -191,6 +211,9 @@ body { background: #f7f8fa; }
 .news-foot td.url a:hover { text-decoration: underline; }
 .news-foot td.ok { color: #0a8f3c; font-weight: 600; white-space: nowrap; width: 92px; }
 .news-foot td.no { color: #c0392b; font-weight: 600; white-space: nowrap; width: 92px; }
+/* 抓取进行中：蓝色 + 呼吸闪烁，区别于终态的 ✓ 实时 / ✗ 用缓存 */
+.news-foot td.fetch { color: #4e6ef2; font-weight: 600; white-space: nowrap; width: 92px; animation: fetch-blink 1.2s ease-in-out infinite; }
+@keyframes fetch-blink { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 
 /* 响应式：窄屏单列 */
 @media (max-width: 900px) {
@@ -202,6 +225,8 @@ body { background: #f7f8fa; }
 
 /* clear all cache button row */
 .settings-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+/* 缓存占用统计（清除缓存按钮旁，2026-08-27 用户要求） */
+.settings-row .cache-size { font-size: 12px; color: #9aa0ad; }
 .btn-clear-cache {
   font-size: 13px; color: #c0392b; background: #fdf0ee; border: 1px solid #f5c6bd;
   padding: 5px 12px; border-radius: 8px; cursor: pointer;

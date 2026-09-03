@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>上海市生态环境局 · 通知公告</title>
+<link rel="stylesheet" href="assets/news.css">
+<style>
+/* ===== 页面 A：上海市生态环境局 全部公文归档（独立页） =====
+ * 数据链路与主页完全一致：registry.js + shhj.js 读取同一份 IndexedDB 缓存（同源共享）。
+ * 主页「查看更多」banner / 沪环块卡片头 → 跳转本页；URL 可带 ?tag=沪环土 直接定位分类。
+ * 布局：头部（顶栏 + 标签条）固定，列表区独立滚动；滚动区支持滚轮 + 触摸 + 滚动条拖拽。
+ * 标签颜色：关注→金色星标⭐、未关注→统一灰色（两种颜色，不再彩色）。
+ */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; font-family: -apple-system, "Microsoft YaHei", "PingFang SC", Arial, sans-serif; }
+body { background: #f7f8fa; }
+
+/* ===== 整体：头部固定 + 列表滚动 ===== */
+.shhj-page {
+  max-width: 1050px; margin: 0 auto;
+}
+/* 头部 sticky 固定：页面整体滚动（滚动条在页面右侧），头部贴顶不滚走 */
+.shhj-fixed {
+  position: sticky; top: 0; z-index: 10;
+  padding: 16px 30px 10px; background: #f7f8fa;
+  border-bottom: 1px solid #ececf0;
+}
+.shhj-scroll { padding: 16px 30px 40px; }
+
+/* ===== 顶栏 ===== */
+.shhj-head {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding-bottom: 12px; border-bottom: 1px solid #ececf0; margin-bottom: 12px;
+}
+.shhj-head .back {
+  font-size: 13px; color: #4e6ef2; text-decoration: none;
+  background: #eef1ff; border: 1px solid #d8defc; padding: 4px 12px; border-radius: 8px;
+}
+.shhj-head .back:hover { background: #e3e8ff; }
+.shhj-head .title { font-size: 19px; font-weight: 700; color: #1f2430; }
+/* 「更新于 …」：跟在标题后（2026-08-27 用户调整：不换行、不放右上角） */
+.shhj-head .sub { font-size: 12.5px; color: #7a8194; white-space: nowrap; }
+/* 按钮组：与标题同一行，靠右（用户调整：不换行） */
+.shhj-head .actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.shhj-head .btn {
+  font-size: 13px; color: #4e6ef2; background: #fff; border: 1px solid #c9d2f5;
+  padding: 5px 14px; border-radius: 8px; cursor: pointer; transition: background .15s;
+}
+.shhj-head .btn:hover { background: #f0f3ff; }
+.shhj-head .btn:disabled { opacity: .5; cursor: default; }
+
+/* ===== 标签条：收藏置顶，全部展示（无折叠） ===== */
+.shhj-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.shhj-tabs .tab {
+  font-size: 12.5px; color: #444; background: #fff; border: 1px solid #e3e5ec;
+  padding: 4px 12px; border-radius: 16px; cursor: pointer; transition: all .15s;
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.shhj-tabs .tab:hover { border-color: #b9c4f2; color: #4e6ef2; }
+.shhj-tabs .tab.active { font-weight: 700; }   /* 选中态边框/底色由 JS 内联样式控制（浅蓝细边框） */
+.shhj-tabs .tab .n { opacity: .7; font-weight: 400; margin-left: 3px; }
+/* tab 星号：始终显示，点击可收藏/取消收藏（见下方 .star 样式） */
+
+/* ===== 列表 ===== */
+.shhj-list {
+  display: flex; flex-direction: column; gap: 0;
+  background: #fff; border: 1px solid #ececec; border-radius: 12px; overflow: hidden;
+}
+.shhj-item {
+  display: flex; align-items: center; gap: 12px; padding: 11px 16px;
+  border-bottom: 1px solid #f2f3f7; cursor: pointer; transition: background .15s;
+  text-decoration: none;
+}
+.shhj-item:last-child { border-bottom: none; }
+.shhj-item:hover { background: #f5f7ff; }
+.shhj-item .date { flex: none; width: 86px; font-size: 12px; color: #9aa0ad; white-space: nowrap; }
+/* 分类标签：颜色由 JS 按标签状态自动分配（收藏/普通） */
+.shhj-item .tag {
+  flex: none; font-size: 11px; border-radius: 4px; padding: 1px 6px; white-space: nowrap;
+}
+.shhj-item .tt {
+  flex: 1; color: #222; font-size: 14px; line-height: 20px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: flex; flex-direction: column; justify-content: center;
+}
+.shhj-item .tt .docno {
+  font-size: 11px; color: #9a7b00; margin-top: 2px; line-height: 15px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.shhj-item .badge { flex: none; font-size: 11px; color: #fff; background: #fe2d46; border-radius: 3px; padding: 1px 5px; }
+.shhj-empty { padding: 40px 16px; text-align: center; color: #b5bac4; font-size: 13.5px; }
+
+/* ===== 加载更多 / 加载中 / 到底 ===== */
+.shhj-more { text-align: center; margin: 16px 0 6px; min-height: 26px; }
+.shhj-more .btn {
+  font-size: 13px; color: #4e6ef2; background: #fff; border: 1px solid #c9d2f5;
+  padding: 7px 26px; border-radius: 20px; cursor: pointer; transition: background .15s;
+}
+.shhj-more .btn:hover { background: #f0f3ff; }
+.shhj-more .btn:disabled { opacity: .5; cursor: default; }
+.shhj-more .tip { font-size: 12px; color: #9aa0ad; margin-top: 6px; }
+
+/* 收藏管理面板（默认隐藏，点头部「⭐ 管理收藏」展开） */
+.star-rows { margin: 0 0 8px; display: none; }
+.star-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #8a90a0; margin-bottom: 4px; }
+.star-row .lab { flex: none; }
+.star-row .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.star-chip {
+  font-size: 12px; padding: 2px 10px; border-radius: 12px; cursor: pointer;
+  border: 1px solid #d8dde6; background: #fff; color: #5a6070; transition: all .15s;
+}
+.star-chip:hover { border-color: #f0b429; color: #9a7b00; }
+.star-chip.off { opacity: .55; }
+.star-chip.active { background: #fdf3d7; border-color: #f0d98c; color: #9a7b00; }
+.fp { margin: 10px 0 2px; }
+.fp-bar { height: 6px; border-radius: 3px; background: #eef1f5; overflow: hidden; }
+.fp-fill { height: 100%; border-radius: 3px; background: linear-gradient(90deg, #f0b429, #f5d97a); transition: width .25s; }
+.fp-text { margin-top: 4px; font-size: 12px; color: #8a90a0; }
+/* tab 星号：始终显示（★=已收藏金色 / ☆=未收藏灰），点击可收藏/取消收藏 */
+.shhj-tabs .tab .star {
+  font-size: 11px; line-height: 1; cursor: pointer; margin-right: 2px;
+  color: #b9c0d4; transition: transform .12s, color .12s; user-select: none;
+}
+.shhj-tabs .tab .star.on { color: #e6a817; }
+.shhj-tabs .tab .star:hover { transform: scale(1.25); color: #e6a817; }
+/* 未开启「管理收藏」时：已收藏分类的 ★ 仅作展示，不可点击 */
+.shhj-tabs .tab .star.no-click { cursor: default; }
+.shhj-tabs .tab .star.no-click:hover { transform: none; color: #e6a817; }
+</style>
+</head>
+<body>
+<div class="shhj-page">
+
+  <!-- 固定头部：顶栏 + 标签条 -->
+  <div class="shhj-fixed">
+    <div class="shhj-head">
+      <a class="back" href="index.html">← 返回看板</a>
+      <span class="title">上海市生态环境局 · 通知公告</span>
+      <span class="sub" id="headSub"></span>
+      <div class="actions">
+        <button type="button" class="btn" id="starToggleBtn">⭐ 管理收藏</button>
+        <button type="button" class="btn" id="refreshBtn">⟳ 刷新获取</button>
+      </div>
+      <div class="fp" id="fpBox" style="display:none">
+        <div class="fp-bar"><div class="fp-fill" id="fpFill" style="width:0%"></div></div>
+        <div class="fp-text" id="fpText"></div>
+      </div>
+    </div>
+    <div class="shhj-tabs" id="tabs"></div>
+    <div class="star-rows" id="starRows"></div>
+  </div>
+
+  <!-- 滚动区：列表 + 加载更多 -->
+  <div class="shhj-scroll" id="scrollArea">
+    <div class="shhj-list" id="list"></div>
+    <div class="shhj-more" id="moreBox"></div>
+  </div>
+
+</div>
+
+<script src="sources/registry.js"></script>
+<script src="sources/shhj.js"></script>
+<script src="assets/star-store.js"></script>
+<script src="assets/shhj-common.js"></script>
+<script>
+(function () {
+  'use strict';
+  const Registry = window.NewsRegistry;
+  const Stars = window.NewsStars;
+  const PARENT = 'shhj';                       // 父源 id
+  const MAX_PAGE = 30;                         // 单年翻页安全上限（每年 ≤166 条 / 10 ≈ 17 页，留余量防异常循环）
+  const MAX_ITEMS = 1000;                      // 缓存上限（与 shhj.js itemLimit 一致）
+  const C = window.ShhjCommon;   // 共享纯函数（docPrefix/colorFor/parseDate/dateSort 等）
+
+  // ===== 状态 =====
+  let allItems = [];            // 当前缓存条目
+  let activeTag = '全部';       // 当前选中标签
+  let page = 1;                 // 已加载页数
+  let sortMode = 'date';        // 全部视图：统一时间倒序（2026-08-26 用户要求，收藏不置顶）
+  let autoLoading = false;      // 自动加载进行中（防抖）
+  let fetching = false;         // 强制刷新进行中
+
+  // ===== DOM 引用 =====
+  const tabsEl = document.getElementById('tabs');
+  const starRowsEl = document.getElementById('starRows');
+  const listEl = document.getElementById('list');
+  const moreBox = document.getElementById('moreBox');
+  const headSub = document.getElementById('headSub');
+  const refreshBtn = document.getElementById('refreshBtn');
+  const starToggleBtn = document.getElementById('starToggleBtn');
+  const fpBox = document.getElementById('fpBox');
+  const fpFill = document.getElementById('fpFill');
+  const fpText = document.getElementById('fpText');
+  function $(id) { return document.getElementById(id); }
+
+  function visibleItems() {
+    if (activeTag === '全部') {
+      const arr = allItems.slice().sort(C.dateSort);
+      // 2026-08-26 用户要求：列表统一按时间倒序，收藏不置顶（收藏只影响 tag 颜色高亮）
+      return arr;
+    }
+    return allItems.filter(it => C.docPrefix(it) === activeTag).sort(C.dateSort);
+  }
+  // ============ 渲染 ============
+  function renderTabs() {
+    const counts = {};
+    for (const it of allItems) {
+      const p = C.docPrefix(it);
+      counts[p] = (counts[p] || 0) + 1;
+    }
+    // 收藏的标签置顶（金色排最前），其余按条数降序
+    const keys = Object.keys(counts).sort((a, b) => {
+      const sa = Stars.isStarred(a) ? 0 : 1, sb = Stars.isStarred(b) ? 0 : 1;
+      if (sa !== sb) return sa - sb;
+      return counts[b] - counts[a];
+    });
+    const tabs = [['全部', allItems.length]].concat(keys.map(k => [k, counts[k]]));
+    const manage = starPanelOpen;   // 是否处于「⭐ 管理收藏」模式
+    tabsEl.innerHTML = tabs.map(([k, n]) => {
+      const active = k === activeTag;
+      const isAll = k === '全部';
+      const fav = !isAll && Stars.isStarred(k);
+      let style;
+      if (isAll) {
+        // 「全部」选中：主题蓝底白字（2026-08-27 用户要求：不要黑色背景）
+        style = active ? 'background:#4e6ef2;border:2px solid #4e6ef2;color:#fff;' : '';
+      } else if (active) {
+        // 选中的分类：浅蓝细边框 + 浅蓝底突出（2026-08-27 用户要求：细边框、浅蓝更好看）；
+        // 收藏的分类保留金色底，且文字不加粗（用户要求）
+        style = fav
+          ? 'background:#fdf3d7;border:1px solid #a9bdf3;color:#9a7b00;'
+          : 'background:#f0f3ff;border:1px solid #a9bdf3;color:#4e6ef2;font-weight:700;';
+      } else if (fav) {
+        style = 'background:#fdf3d7;border:1px solid #f0d98c;color:#9a7b00;';   // 关注：金色（不加粗）
+      } else {
+        style = 'background:#eef1f5;border:1px solid #d8dee6;color:#5a6472;';                   // 未关注：灰色
+      }
+      // 星号：仅收藏管理开启时全部展示且可点击；未开启时只给已收藏分类展示 ★（纯标识，不可点击）
+      let star = '';
+      if (!isAll) {
+        if (manage) {
+          star = '<span class="star' + (fav ? ' on' : '') + '" title="点击收藏 / 取消收藏">' + (fav ? '★' : '☆') + '</span>';
+        } else if (fav) {
+          star = '<span class="star on no-click" title="已收藏 · 开启「⭐ 管理收藏」后可取消">★</span>';
+        }
+      }
+      return '<span class="tab' + (active ? ' active' : '') + '" data-tag="' + C.escapeHtml(k) + '" style="' + style + '">' +
+        star + C.escapeHtml(k) + '<span class="n">' + n + '</span></span>';
+    }).join('');
+  }
+
+  // 收藏管理面板：列出全部文号分类，点击 chip 切换收藏（金色=已收藏，灰=未收藏）
+  function renderStarRows() {
+    const counts = {};
+    for (const it of allItems) {
+      const p = C.docPrefix(it);
+      counts[p] = (counts[p] || 0) + 1;
+    }
+    const keys = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+    if (!keys.length) { starRowsEl.innerHTML = ''; return; }
+    starRowsEl.innerHTML = '<div class="star-row"><span class="lab">⭐ 收藏管理 · 点击切换（★=已收藏）· 也可直接点上方标签前的星号快速收藏 · 收藏的分类在标签栏置顶并金色高亮，列表一律按时间倒序</span><div class="chips">' +
+      keys.map(t => chipHtml(t)).join('') + '</div></div>';
+  }
+  function chipHtml(tag) {
+    const fav = Stars.isStarred(tag);
+    return '<span class="star-chip' + (fav ? ' active' : ' off') + '" data-chip-tag="' + C.escapeHtml(tag) + '">' +
+      (fav ? '★ ' : '☆ ') + C.escapeHtml(tag) + '</span>';
+  }
+
+  function renderList() {
+    const items = visibleItems();
+    const total = items.length;
+    if (!total) {
+      listEl.innerHTML = '<div class="shhj-empty">暂无缓存数据。<br><br>请点击右上角「⟳ 刷新」联网抓取，或在主页打开一次看板。</div>';
+      moreBox.innerHTML = '';
+      return;
+    }
+    // 2026-08-27 用户要求：一次性加载全部条目，不分批滚动加载（便于浏览器内 Ctrl+F 搜索）
+    listEl.innerHTML = items.map(it => {
+      const p = C.docPrefix(it);
+            let style, tagText;
+      if (Stars.isStarred(p)) { style = 'background:#e6a817;color:#fff;border:none;'; tagText = '★ ' + p; }   // 收藏分类：金色实底白字，显著（不加粗）
+      else { style = 'background:#eef1f5;color:#5a6472;border:1px solid #d8dee6;'; tagText = p; }   // 未关注：统一灰色
+      const badge = C.isRecent(it.date) ? '<span class="badge">新</span>' : '';
+      // 完整文号：优先缓存 docFull，旧缓存无则现场拼（沪环规〔2026〕19号 / 索引号兜底）
+      const docFull = it.docFull || (it.docNum
+        ? it.docAgency + '〔' + (it.year || String(it.date || '').slice(0, 4)) + '〕' + it.docNum + '号'
+        : (it.docNo || ''));
+      const docHtml = docFull ? '<span class="docno">' + C.escapeHtml(docFull) + '</span>' : '';
+      return '<a class="shhj-item" href="' + C.escapeHtml(it.url || '#') + '" target="_blank" rel="noopener" title="' + C.escapeHtml(it.title) + '">' +
+        '<span class="date">' + C.escapeHtml(it.date || '') + '</span>' +
+        '<span class="tag" style="' + style + '">' + C.escapeHtml(tagText) + '</span>' +
+        '<span class="tt">' + C.escapeHtml(C.cleanTitle(it.title)) + docHtml + '</span>' + badge +
+      '</a>';
+    }).join('');
+    // 本地分页已移除（2026-08-27）：一次渲染全部，无「加载更多」
+    moreBox.innerHTML = total ? '<span style="color:#9aa0ad;font-size:12px">— 已显示全部 ' + total + ' 条 —</span>' : '';
+  }
+
+  function setMoreHtml(html) { moreBox.innerHTML = html; }
+
+  function renderStat() {
+    // 2026-08-27 用户要求：头部不显示「xx 条 / 共 xx 条」统计，仅保留右上角「更新于 …」
+    const c = Registry.loadCache(PARENT);
+    const ts = c ? c.ts : 0;
+    headSub.textContent = ts ? '更新于 ' + fmtTime(ts) + '（' + relativeTime(ts) + '）' : '暂无缓存';
+    headSub.title = '最近一次成功联网抓取时间';
+  }
+  function relativeTime(ts) {
+    let d = Date.now() - ts; if (d < 0) d = 0;
+    const mi = Math.floor(d / 60000);
+    if (mi < 1) return '刚刚';
+    if (mi < 60) return mi + ' 分钟前';
+    const h = Math.floor(mi / 60);
+    if (h < 24) return h + ' 小时前';
+    return Math.floor(h / 24) + ' 天前';
+  }
+  function fmtTime(ts) {
+    const d = new Date(ts);
+    const p = x => String(x).padStart(2, '0');
+    // 2026-08-27 用户要求：更新于时间带年份（如 2026-8-26 18:10）
+    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function showToast(msg) {
+    let el = document.getElementById('shhjToast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'shhjToast';
+      el.style.cssText = 'position:fixed;bottom:32px;left:50%;transform:translateX(-50%);background:rgba(31,36,48,.92);color:#fff;font-size:13px;padding:10px 18px;border-radius:8px;z-index:9999;transition:opacity .25s;';
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.style.opacity = '1';
+    clearTimeout(el._t);
+    el._t = setTimeout(() => { el.style.opacity = '0'; }, 2600);
+  }
+
+  function render() {
+    renderTabs();
+    renderStarRows();
+    renderList();
+    renderStat();
+  }
+
+  
+  // ============ 工具函数 ============
+  function ensureStorage() { return Registry.initStorage(); }
+
+  function loadFromCache() {
+    const c = Registry.loadCache(PARENT);
+    return (c && c.items) ? c.items : [];
+  }
+
+  // ===== 获取全部（「刷新获取」按钮触发；打开页面仅自动刷当年） =====
+  // 语义：按年顺序（最新年→早年）逐页翻取，直到「接口返回空页」才认为该年翻完，
+  // 翻完一年自动进入下一年；全部年份翻完 = 完成。不设「连续 3 旧」提前停止阀
+  // （要求全部继续直到全部完毕）；仅保留 500 请求硬上限防接口异常死循环。
+  // 单页网络失败：跳过继续（记 failCount），不中断整体。
+  // 进度条实时显示：当前年份、页码（该年总页数来自接口 count）、累计条数。
+  // fromStart=true（按钮）：从头全量；false：从游标续传。
+  async function fetchAll(fromStart) {
+    if (fetching) return;
+    fetching = true;
+    refreshBtn.disabled = true;
+    refreshBtn.textContent = '⏳ 获取中…';
+    showToast(fromStart ? '开始获取全部年份公文…' : '继续获取剩余公文…');
+    fpBox.style.display = '';
+    try {
+      const def = Registry.get(PARENT);
+      const years = await ensureYears();
+      if (!years.length) { showToast('未获取到年份列表'); return; }
+      const pageSize = def.paged ? def.paged.pageSize : 10;
+      let cursor = (!fromStart) ? loadCursor() : null;
+      if (!cursor) {
+        // 无游标：从最新年份第 1 页开始；缓存里可能已有该年前几页（fetchPaged 抓的），
+        // 起始页跳过已知页（缓存该年条数÷页大小+1）
+        const known0 = (Registry.loadCache(PARENT) || {}).items || [];
+        const y0 = years[0];
+        const cnt0 = known0.filter(it => String(it.year || (it.date || '').slice(0, 4)) === y0).length;
+        cursor = { year: y0, page: Math.floor(cnt0 / pageSize) + 1 };
+      }
+      const known = (Registry.loadCache(PARENT) || {}).items || [];
+      const knownSet = new Set(known.map(it => it.url || it.title));
+      let all = known.slice();
+      let gotAny = false, failCount = 0, reqCount = 0;
+      const startYi = Math.max(years.indexOf(cursor.year), 0);
+      for (let yi = startYi; yi < years.length; yi++) {
+        const year = years[yi];
+        let pageNo = (yi === startYi) ? cursor.page : 1;
+        let yearPages = 0;
+        while (reqCount < 500) {
+          const body = JSON.stringify(Object.assign({}, def.body || {}, { pageNo, pageSize, documentPublishYear: year }));
+          let r = null;
+          try { r = await Registry.fetchViaProxy(def.list, { method: def.method || 'POST', body, minLen: 50 }, undefined); }
+          catch (e) { r = null; }
+          reqCount++;
+          if (!r) {
+            failCount++;
+            if (failCount > 10) { showToast('网络连续失败，已停止（' + failCount + ' 页失败）'); break; }
+            pageNo++;
+            updateProgress(year, pageNo, yearPages, all.length, failCount);
+            continue;
+          }
+          const rows = (def.parse(r.txt, def)) || [];
+          if (!yearPages) {
+            // 首页拿 count 估算该年总页数（仅用于进度显示）
+            try { const j = JSON.parse(r.txt); if (j && j.page && j.page.count) yearPages = Math.ceil(j.page.count / pageSize); } catch (e) {}
+          }
+          if (!rows.length) break;   // 空页 = 该年翻完
+          let anyNew = false;
+          for (const it of rows) {
+            const k = it.url || it.title;
+            if (k && !knownSet.has(k)) { knownSet.add(k); all.push(it); anyNew = true; }
+          }
+          gotAny = gotAny || anyNew;
+          if (anyNew) {
+            // 获取中同步刷新页面条目（用户要求：抓取过程实时看到条目增长）
+            all = all.sort((a, b) => C.dateSort(a, b)).slice(0, MAX_ITEMS);
+            await Registry.saveCache(PARENT, all, { dur: 0 });
+            allItems = loadFromCache();
+            page = 1;
+            render();
+          }
+          cursor = { year, page: pageNo + 1 };
+          saveCursor(cursor);
+          pageNo++;
+          updateProgress(year, pageNo, yearPages, all.length, failCount);
+        }
+        if (yi === years.length - 1) clearCursor();   // 全部翻完：清游标
+      }
+      all = all.sort((a, b) => C.dateSort(a, b)).slice(0, MAX_ITEMS);
+      await Registry.saveCache(PARENT, all, { dur: 0 });
+      allItems = loadFromCache();
+      Stars.prune(allItems.map(it => C.docPrefix(it)));
+      page = 1;
+      render();
+      const extra = failCount ? '（' + failCount + ' 页获取失败已跳过）' : '';
+      showToast('已获取全部年份，共 ' + allItems.length + ' 条' + extra);
+    } catch (e) {
+      showToast('获取失败：' + (e && e.message ? e.message : e));
+    } finally {
+      fetching = false;
+      refreshBtn.disabled = false;
+      refreshBtn.textContent = '⟳ 刷新获取';
+      fpBox.style.display = 'none';
+    }
+  }
+
+  // ===== 仅获取当年（页面打开超 1h 时自动调用） =====
+  // 历年条目不自动刷新（用户要求：历年仅手工点「刷新获取」）。
+  // 从头翻当年到空页为止，每页有新条即合并落缓存并同步刷新 UI。
+  // 2026-08-27 修复：只要联网成功（至少抓到一页），结束时就无条件刷新缓存时间戳
+  // （即使当年无新条目）—— 避免「抓完当年但无新条 → ts 不更新 → 下次刷新再次触发抓取、
+  // 头部永远显示旧时间」的循环；刷新后 1 小时内直接复用缓存不再联网。
+  async function fetchAllCurrent() {
+    if (fetching) return;
+    fetching = true;
+    refreshBtn.disabled = true;
+    refreshBtn.textContent = '⏳ 获取中…';
+    fpBox.style.display = '';
+    try {
+      const def = Registry.get(PARENT);
+      const years = await ensureYears();
+      const year = years[0];
+      const pageSize = def.paged ? def.paged.pageSize : 10;
+      const known = (Registry.loadCache(PARENT) || {}).items || [];
+      const knownSet = new Set(known.map(it => it.url || it.title));
+      let all = known.slice();
+      let pageNo = 1, yearPages = 0, failCount = 0, gotRaw = false;
+      while (true) {
+        const body = JSON.stringify(Object.assign({}, def.body || {}, { pageNo, pageSize, documentPublishYear: year }));
+        let r = null;
+        try { r = await Registry.fetchViaProxy(def.list, { method: def.method || 'POST', body, minLen: 50 }, undefined); }
+        catch (e) { r = null; }
+        if (!r) {
+          failCount++;
+          if (failCount > 10) { showToast('网络连续失败，已停止（' + failCount + ' 页失败）'); break; }
+          pageNo++;
+          updateProgress(year, pageNo, yearPages, all.length, failCount);
+          continue;
+        }
+        gotRaw = true;
+        const rows = (def.parse(r.txt, def)) || [];
+        if (!yearPages) {
+          try { const j = JSON.parse(r.txt); if (j && j.page && j.page.count) yearPages = Math.ceil(j.page.count / pageSize); } catch (e) {}
+        }
+        if (!rows.length) break;   // 空页 = 当年翻完
+        let anyNew = false;
+        for (const it of rows) {
+          const k = it.url || it.title;
+          if (k && !knownSet.has(k)) { knownSet.add(k); all.push(it); anyNew = true; }
+        }
+        if (anyNew) {
+          all = all.sort((a, b) => C.dateSort(a, b)).slice(0, MAX_ITEMS);
+          await Registry.saveCache(PARENT, all, { dur: 0 });
+          allItems = loadFromCache();
+          page = 1;
+          render();
+        }
+        pageNo++;
+        updateProgress(year, pageNo, yearPages, all.length, failCount);
+      }
+      // 联网成功即刷新缓存时间戳（即使无新条目），进入 1 小时缓存窗口
+      if (gotRaw) {
+        all = all.sort((a, b) => C.dateSort(a, b)).slice(0, MAX_ITEMS);
+        await Registry.saveCache(PARENT, all, { dur: 0 });
+        allItems = loadFromCache();
+        page = 1;
+        render();
+      }
+      showToast('已获取 ' + year + ' 年最新条目，共 ' + loadFromCache().length + ' 条' + (failCount ? '（' + failCount + ' 页失败跳过）' : ''));
+    } catch (e) {
+      showToast('获取失败：' + (e && e.message ? e.message : e));
+    } finally {
+      fetching = false;
+      refreshBtn.disabled = false;
+      refreshBtn.textContent = '⟳ 刷新获取';
+      fpBox.style.display = 'none';
+    }
+  }
+
+  // 进度条更新：当前年份、页码/该年总页、累计条数、失败页数
+  function updateProgress(year, pageNo, yearPages, got, fails) {
+    const fill = document.getElementById('fpFill');
+    const txt = document.getElementById('fpText');
+    if (!fill || !txt) return;
+    const denom = yearPages ? Math.max(yearPages, pageNo) : pageNo;   // 分母不小于当前页，避免「第9/8页」怪显示
+    const pct = denom ? Math.min(99, Math.round(pageNo / denom * 100)) : 0;
+    fill.style.width = pct + '%';
+    let t = '正在获取 ' + year + ' 年 · 第 ' + pageNo + '/' + denom + ' 页 · 已获 ' + got + ' 条';
+    if (fails) t += ' · ' + fails + ' 页失败已跳过';
+    txt.textContent = t;
+  }
+
+  // ===== 按年顺序翻页游标（IndexedDB kv 持久化，刷新后继续）=====
+  // 语义：最新年份从头翻到尾，再往前一年依次拿全部；每翻一页结果去重合并进父缓存。
+  // 游标 = { year, page }：下次从 (year, page) 继续。全部年份翻完 → 清游标。
+  // 2026-09-03：由 localStorage 改为 IndexedDB（Registry KV）；initStorage 后为同步读。
+  const CURSOR_KEY = 'shhj_cursor_v1';
+  function loadCursor() {
+    try { const c = Registry.getKV(CURSOR_KEY, null); if (c && c.year && c.page) return c; } catch (e) {}
+    return null;   // 无游标：从最新年份第 1 页开始
+  }
+  function saveCursor(c) { try { Registry.setKV(CURSOR_KEY, c); } catch (e) {} }
+  function clearCursor() { try { Registry.delKV(CURSOR_KEY); } catch (e) {} }
+
+  // 年份列表：Registry.fetchYearList 自动提取（不硬编码），失败回退今年~2021；倒序（最新在前）
+  let yearList = null;
+  async function ensureYears() {
+    if (yearList) return yearList;
+    const def = Registry.get(PARENT);
+    const ys = await Registry.fetchYearList(def, undefined);
+    if (ys && ys.length) yearList = Array.from(new Set(ys)).sort((a, b) => b - a);
+    else {
+      const now = new Date().getFullYear();
+      yearList = [];
+      for (let y = now; y >= 2021; y--) yearList.push(String(y));
+    }
+    return yearList;
+  }
+
+  // 获取全部（fetchAll）已接管「加载更多」：按年顺序翻页到空页为止，全部继续直到全部完毕。
+  // 旧 loadMore 已删除（其连续 3 旧提前停止逻辑按用户要求移除）。
+
+  // ============ 事件 ============
+  // 标签点击 + 星号收藏（事件委托）
+  tabsEl.addEventListener('click', e => {
+    // 点标签前的星号：仅在「⭐ 管理收藏」开启时可收藏/取消收藏；未开启时星号仅作展示
+    const starEl = e.target.closest('.tab .star');
+    if (starEl) {
+      if (!starPanelOpen) return;
+      const tab = starEl.closest('.tab');
+      const tag = tab && tab.getAttribute('data-tag');
+      if (tag) {
+        const next = Stars.toggle(tag);
+        render();
+        showToast(next ? '已收藏：' + tag + '（标签金色高亮）' : '已取消收藏：' + tag);
+      }
+      return;
+    }
+    const tab = e.target.closest('.tab');
+    if (!tab) return;
+    activeTag = tab.getAttribute('data-tag'); page = 1; render();
+    window.scrollTo(0, 0);
+  });
+
+  // 收藏管理面板：点击 chip = 切换收藏状态（金色=已收藏 / 灰=未收藏）
+  starRowsEl.addEventListener('click', e => {
+    const chip = e.target.closest('[data-chip-tag]');
+    if (!chip) return;
+    const tag = chip.getAttribute('data-chip-tag');
+    const next = Stars.toggle(tag);
+    render();
+    showToast(next ? '已收藏：' + tag + '（标签金色高亮）' : '已取消收藏：' + tag);
+  });
+
+  // 「⭐ 管理收藏」按钮：点击一次开启收藏管理，再点一次收起（反复切换）
+  let starPanelOpen = false;
+  starToggleBtn.addEventListener('click', () => {
+    starPanelOpen = !starPanelOpen;
+    starRowsEl.style.display = starPanelOpen ? '' : 'none';
+    starToggleBtn.textContent = starPanelOpen ? '✕ 收起管理' : '⭐ 管理收藏';
+    renderTabs();   // 星号显隐随管理模式切换：未开启只显示已收藏 ★，开启后全部 ★/☆ 可点
+    if (starPanelOpen) {
+      renderStarRows();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  });
+  // 滚动到底本地分页已移除（2026-08-27 用户要求：一次性加载全部，便于浏览器搜索）
+  refreshBtn.addEventListener('click', () => fetchAll(true));
+  // 滚动自动获取已移除（用户要求：仅手工刷新；打开页面按缓存策略自动处理当年）
+
+  // URL 参数 ?tag=沪环土 → 初始选中该标签
+  function applyUrlTag() {
+    const m = /[?&]tag=([^&]+)/.exec(location.search);
+    if (m) {
+      try { const t = decodeURIComponent(m[1]); if (t) activeTag = t; } catch (e) {}
+    }
+  }
+
+  // ============ 启动 ============
+  (async function init() {
+    await ensureStorage();
+    Stars.load();
+    applyUrlTag();
+    allItems = loadFromCache();
+    if (!allItems.length) {
+      listEl.innerHTML = '<div class="shhj-empty">暂无缓存数据。<br><br>正在自动获取当年条目…（历年条目请点右上角「⟳ 刷新获取」）</div>';
+      renderTabs();
+      renderStat();
+      setMoreHtml('<span style="color:#9aa0ad">缓存为空，正在获取当年条目…</span>');
+      fetchAllCurrent();
+      return;
+    }
+    Stars.prune(allItems.map(it => C.docPrefix(it)));
+    page = 1;
+    render();
+    // 打开策略：缓存 ≤1h 直接用（不联网）；>1h 仅自动获取当年条目；历年条目只手工刷新
+    const c = Registry.loadCache(PARENT);
+    if (!(c && Date.now() - c.ts <= 3600000)) fetchAllCurrent();
+  })();
+})();
+</script>
+</body>
+</html>

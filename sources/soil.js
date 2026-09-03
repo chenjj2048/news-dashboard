@@ -1,4 +1,4 @@
-/* ===== 数据源：全国土壤环保政策（soil，生态环境部） ===== */
+﻿/* ===== 数据源：全国土壤环保政策（soil，生态环境部） ===== */
 (function () {
   const { register, absUrl, GROUP } = window.NewsRegistry;
   register({

@@ -32,6 +32,7 @@
             <div class="settings-row">
               <button type="button" id="clearCacheBtn" class="btn-clear-cache">🗑 清除全部缓存</button>
               <span class="hint">清除后所有来源断开本地缓存，下次联网重新抓取</span>
+              <span class="cache-size" id="cacheSizeInfo" title="本地存储占用（估算）：IndexedDB 存新闻缓存与设置项"></span>
             </div>
           </div>
         </div>
@@ -46,6 +47,10 @@
             <div class="prompt-row">
               <label class="prompt-cat soil">🌱 土壤环保</label>
               <input type="text" id="promptSoil" placeholder="选填：补充解读要求" data-cat="soil">
+            </div>
+            <div class="prompt-row">
+              <label class="prompt-cat huanbao">♻️ 上海市生态环境局</label>
+              <input type="text" id="promptHuanbao" placeholder="选填：补充解读要求" data-cat="huanbao">
             </div>
             <div class="prompt-row">
               <label class="prompt-cat urban">🏗️ 规划建设</label>
@@ -86,6 +91,10 @@
   <script src="sources/shsoil.js"></script>
   <script src="sources/ghzyj.js"></script>
   <script src="sources/pudongghj.js"></script>
+<script src="sources/shhj.js"></script>
+  <script src="sources/shuiwu.js"></script>
+  <script src="assets/star-store.js"></script>
+  <script src="assets/shhj-common.js"></script>
 
   <!-- 页面渲染与交互（内嵌）：只负责「展示 + 交互」，数据获取/分组定义均来自 NewsRegistry -->
   <script>
@@ -94,10 +103,16 @@
 
     // ============ 依赖注入：数据层（registry）提供的只读接口 ============
     const Registry = window.NewsRegistry;   // 数据获取 + 分组元信息 + 工具函数的唯一入口
-    const SOURCES = Registry.list();        // 全部数据源定义（注册顺序 = 显示顺序）
-    const GROUPS  = Registry.GROUPS;        // 分组元信息（最新/经济金融/土壤环保/规划建设）
+    const GROUPS  = Registry.GROUPS;        // 分组元信息（最新/经济金融/土壤环保/上海市生态环境局/规划建设）
+    // 抓取单元 = 真实数据源（普通源 + virtual 父源）：同 URL 只抓一次、只存一份缓存；
+    // 块派生源（如 shhj__tu 及 autoBlock 动态块）不占调度，数据来自父源一次抓取后按文号拆分。
+    // 动态块注册晚于启动期，故此处用 Registry.list() 实时快照（动态块均有 parent，不影响本集合；
+    // 渲染/组装处 getMerged / renderSourceTable 亦用 Registry.list() 实时获取）
+    const FETCHABLE = Registry.list().filter(s => !s.parent);
 
-    // ============ localStorage 键名集中管理（避免魔法字符串散落） ============
+    // ============ 设置项键名集中管理（避免魔法字符串散落） ============
+    // 全部存 IndexedDB 的 kv 表（2026-09-03 起不再使用 localStorage）：
+    // 键名沿用旧名，读取走 Registry.getKV（initStorage 后为同步内存读），写入异步落盘
     const STORAGE_KEY = {
       maxPerSource: 'news_max',   // 每栏显示条数
       autoOnline:   'news_auto',  // 是否每次加载自动联网
@@ -105,27 +120,56 @@
     };
 
     // ============ 解读提示词（按分类，用户可自定义） ============
-    // localStorage 存 JSON：{ fin: "...", soil: "...", urban: "..." }
+    // kv 存 JSON：{ fin: "...", soil: "...", huanbao: "...", urban: "..." }
     // 空字符串或无此键 → 回退默认提示词
+    // 2026-08-27 用户要求：经济金融默认提示词写死为硬编码，清除缓存后同样恢复此默认
     const DEFAULT_PROMPTS = {
-      fin:   '',
+      fin:   '注意，你是个关注财经金融新闻的投资者，解读中要给结论或投资建议，结论建议简洁但要有重点。',
       soil:  '',
+      huanbao: '',
       urban: ''
     };
     function loadPrompts() {
-      try { return Object.assign({}, DEFAULT_PROMPTS, JSON.parse(localStorage.getItem(STORAGE_KEY.prompts) || '{}')); }
-      catch (e) { return Object.assign({}, DEFAULT_PROMPTS); }
+      // 2026-08-27 修复：仅「非空」的自定义提示词覆盖默认（如经济金融的硬编码默认）。
+      // 旧数据里 fin 为空字符串或历史残留空值 → 一律回退硬编码默认，避免默认提示词显示不出来
+      let saved = {};
+      try { saved = Registry.getKV(STORAGE_KEY.prompts, null) || {}; } catch (e) { saved = {}; }
+      const merged = Object.assign({}, DEFAULT_PROMPTS);
+      for (const k of Object.keys(DEFAULT_PROMPTS)) {
+        if (typeof saved[k] === 'string' && saved[k].trim()) merged[k] = saved[k];
+      }
+      return merged;
     }
     function savePrompts(prompts) {
-      localStorage.setItem(STORAGE_KEY.prompts, JSON.stringify(prompts));
+      Registry.setKV(STORAGE_KEY.prompts, prompts);
     }
 
-    // ============ 用户设置（持久化到 localStorage） ============
-    let MAX_PER_SOURCE = clampInt(localStorage.getItem(STORAGE_KEY.maxPerSource), 5, 1, 12); // 每栏显示条数（1~12）
-    let AUTO_ONLINE    = localStorage.getItem(STORAGE_KEY.autoOnline) !== '0';            // 是否每次加载自动联网
+    // ============ 用户设置（持久化到 IndexedDB kv，启动时载入） ============
+    // 初值为默认值；await initStorage() 后由 loadSettings() 覆盖为已存值（见 loadNews）
+    let MAX_PER_SOURCE = 5;      // 每栏显示条数（1~12）
+    let AUTO_ONLINE    = true;   // 是否每次加载自动联网
+    function loadSettings() {
+      MAX_PER_SOURCE = clampInt(Registry.getKV(STORAGE_KEY.maxPerSource, 5), 5, 1, 12);
+      AUTO_ONLINE    = Registry.getKV(STORAGE_KEY.autoOnline, 1) !== 0;
+    }
+    // 把内存中的设置同步回界面（输入框/复选框/提示词）
+    function syncSettingsUI() {
+      const maxEl = document.getElementById('maxInput');
+      const autoEl = document.getElementById('autoChk');
+      if (maxEl) maxEl.value = MAX_PER_SOURCE;
+      if (autoEl) autoEl.checked = AUTO_ONLINE;
+      const prompts = loadPrompts();
+      for (const el of document.querySelectorAll('#promptBody input[data-cat]')) {
+        el.value = prompts[el.getAttribute('data-cat')] || '';
+      }
+    }
 
     // ============ 本次加载的实时抓取结果（渲染时的"实时 > 缓存"优先级数据） ============
-    let liveItems = {};        // 源 id -> 本次实时抓到的 items 数组
+    let liveItems = {};        // 源 id -> 本次拿到的 items 数组（真联网抓到 或 间隔内缓存复用）
+    let liveFlags = {};        // 源 id -> true=本次真联网抓到 / false=间隔内缓存复用（未联网）
+    let liveMeta  = {};        // 源 id -> { emptyProbe, backoff } 本次抓取的附加状态（底部表格据此细化文案）
+    const fetchingIds = new Set();   // 源 id -> 正在联网抓取中（底部表格据此显示「⏳ 抓取中」）
+    let newsLoading = false;   // loadNews 进行中：防连点重复触发抓取
 
     // 把用户输入钳制到 [lo, hi] 区间，非法值回退默认 def
     function clampInt(value, defaultValue, min, max) {
@@ -134,20 +178,36 @@
       return Math.max(min, Math.min(max, n));
     }
 
-    // ============ 视图数据组装：实时 > localStorage缓存 > 空；按 GROUPS×SOURCES 顺序 ============
+    // ============ 视图数据组装：实时 > 缓存 > 空；按 GROUPS×SOURCES 顺序 ============
     // 职责：只"组装"渲染所需的扁平结构，不负责抓取（抓取在 loadNews 的 fetchItems）
+    // virtual 父源不产生卡片（其派生块源各自成卡）；父源参与抓取调度与底部表格，数据经块源进入最新栏
     function getMerged() {
       const viewData = [];
+      Registry.syncAllBlocks();   // 按文号前缀自适应注册动态块（幂等；新数据落镜像后即生效）
+      const sources = Registry.list();   // 实时列表：含动态注册的块
 
       // 1) 按分组顺序，逐个源取数据（优先级：本次实时 > 本地缓存 > 空）
       for (const group of GROUPS) {
-        for (const source of SOURCES) {
+        for (const source of sources) {
           if (source.group !== group.id) continue;
+          if (source.virtual) continue;   // 虚拟父源：不渲染卡片，由派生块源接管
           let items = [];
-          const cached = Registry.loadCache(source.id);
-          if (cached && cached.items.length) items = cached.items;          // 有缓存用缓存
-          if (liveItems[source.id] && liveItems[source.id].length) items = liveItems[source.id]; // 本次实时优先
-          viewData.push({ id: source.id, name: source.name, url: source.url, items, group: source.group });
+          if (source.parent) {
+            // 块派生源（获取与呈现分离）：不独立抓取，取父源一次抓取的结果（实时 > 缓存），按块 filter 拆分
+            const parentDef = Registry.get(source.parent);
+            let parentItems = [];
+            if (parentDef) {
+              const pc = Registry.loadCache(parentDef.id);
+              if (pc && pc.items.length) parentItems = pc.items;
+              if (liveItems[parentDef.id] && liveItems[parentDef.id].length) parentItems = liveItems[parentDef.id];
+            }
+            items = parentItems.filter(source.filter || (() => true));
+          } else {
+            const cached = Registry.loadCache(source.id);
+            if (cached && cached.items.length) items = cached.items;          // 有缓存用缓存
+            if (liveItems[source.id] && liveItems[source.id].length) items = liveItems[source.id]; // 本次实时优先
+          }
+          viewData.push({ id: source.id, name: source.name, url: source.url, items, group: source.group, parent: source.parent || null });
         }
       }
 
@@ -159,7 +219,7 @@
           const titleKey = (item.title || '').trim();
           if (!titleKey || seenTitles.has(titleKey)) continue;   // 空标题或重复标题跳过
           seenTitles.add(titleKey);
-          latestPool.push({ title: item.title, url: item.url || source.url, date: item.date || '', srcName: source.name, srcGroup: source.group });
+          latestPool.push({ title: item.title, url: item.url || source.url, date: item.date || '', srcName: source.name, srcGroup: source.group, srcId: source.id });
         }
       }
       latestPool.sort((a, b) => (parseDate(b.date) - parseDate(a.date)));  // 日期倒序
@@ -175,10 +235,12 @@
       const finalPool = withinWindow.length ? withinWindow : latestPool;
 
       // 3) 把「最新」栏作为第一组插到最前
+      //    注：标题去前缀不回写 item.title——li 的 title 属性与 DeepSeek 复制都用原文，
+      //    只在渲染展示文本时按条目的来源分组（srcGroup）清理（见 buildCardHTML）。
       viewData.unshift({
         id: 'latest', name: '🔥 最新', url: '',
         items: finalPool.slice(0, Registry.WINDOW.LATEST_MAX_ITEMS).map(item => ({
-          title: item.title, url: item.url, date: item.date, srcName: item.srcName, srcGroup: item.srcGroup
+          title: item.title, url: item.url, date: item.date, srcName: item.srcName, srcGroup: item.srcGroup, srcId: item.srcId
         })),
         group: 'latest'
       });
@@ -196,6 +258,36 @@
     function escapeHtml(text) {
       return String(text == null ? '' : text).replace(/[&<>"]/g, ch =>
         ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    }
+
+    // 标题清理（仅「上海市生态环境局」huanbao 组生效）：官方公文标题机构前缀很重
+    // （"上海市生态环境局关于…"），从「关于」处截断让标题更短更聚焦。
+    // 【重要】必须限定分组：其他源标题里的「关于」常出现在书名号内或句中，
+    // 例如央行「…就《关于改革完善房地产信贷管理…的意见》答记者问」，
+    // 若一律截断会截出「关于改革完善…的意见》答记者问」这种残标题。
+    // 另：仅影响展示文本，li 的 title 属性与 DeepSeek 复制始终用原文。
+    function cleanTitle(raw, group, srcId) {
+      const t = String(raw == null ? '' : raw).trim();
+      if (!t) return t;
+      // 国家税务总局：标题统一为「XX机构关于…的公告」结构，显示时从「关于」截断，
+      // 只留「关于…」主体（li 的 title 属性与 DeepSeek 复制仍用原文，见 buildCardHTML）
+      if (srcId === 'shuiwu') {
+        const masked = t.replace(/《[^》]*》/g, m => '　'.repeat(m.length));   // 书名号内「关于」是文件名，遮蔽
+        const idx = masked.indexOf('关于');
+        return idx <= 0 ? t : t.slice(idx);
+      }
+      if (group && group !== Registry.GROUP.huanbao) return t;    // 非沪环源原样保留
+      // 书名号《》内部的「关于」是文件名的一部分，遮蔽后再找截断点（等长替换保持下标对齐）
+      const masked = t.replace(/《[^》]*》/g, m => '　'.repeat(m.length));
+      const idx = masked.indexOf('关于');
+      if (idx <= 0) return t;                                     // 不含「关于」或已以「关于」开头
+      const prefix = t.slice(0, idx);
+      if (idx > 60) return t;                                     // 前缀过长 → 不是机构名前缀
+      if (/[《》""''「」]/.test(prefix)) return t;            // 前缀内仍有书名号/引号 → 原样保留
+      // 前缀须以机构名/文号收尾（"上海市生态环境局"、"…发展和改革委员[会]"、"沪环土〔2026〕12号 "）；
+      // 否则说明「关于」是句子成分（"…负责人就《关于…》答记者问"），绝不截断
+      if (!/[局部委厅署院办会组府司处站所中心号）)\s]$/.test(prefix)) return t;
+      return t.slice(idx);
     }
 
     // ============ 渲染：新闻卡片区 ============
@@ -217,10 +309,15 @@
           ? '<span class="deepseek-btn" data-deepseek="1" data-cat="' + srcGroup + '" title="复制链接并跳转 DeepSeek 解读">解读</span>' : '';
         return '<li' + urlAttr + ' title="' + escapeHtml(item.title) + '" data-cat="' + srcGroup + '">' +
             '<span class="date">' + (item.date || '') + '</span>' +
-            '<span class="tt">' + escapeHtml(item.title) + '</span>' + badge + srcTag + dsBtn +
+            '<span class="tt">' + escapeHtml(cleanTitle(item.title, item.srcGroup || source.group, source.id === 'latest' ? (item.srcId || '') : source.id)) + '</span>' + badge + srcTag + dsBtn +
           '</li>';
       }).join('') : '<li class="empty">（暂无 / 抓取失败）</li>';
-      const headUrlAttr = source.url ? ' data-url="' + escapeHtml(source.url) + '" title="打开：' + escapeHtml(source.url) + '"' : '';
+      // 块派生源（沪环土/沪环规…）：头部点击跳转页面 A（shhj_all.html?tag=文号），不看原始站
+      // 普通源：头部点击跳转原始页面
+      const isShhjBlock = !!source.parent;
+      const headUrlAttr = isShhjBlock
+        ? ' data-more-tag="' + escapeHtml(source.name) + '" title="查看全部 ' + escapeHtml(source.name) + ' 公文（新页面）"'
+        : (source.url ? ' data-url="' + escapeHtml(source.url) + '" title="打开：' + escapeHtml(source.url) + '"' : '');
       return '<div class="news-source" data-src-id="' + escapeHtml(source.id) + '">' +
         '<div class="src-head"' + headUrlAttr + '>' +
           '<span class="name">' + escapeHtml(source.name) + '</span>' +
@@ -232,6 +329,7 @@
     }
 
     // 用最新组装结果替换指定源的卡片 DOM（增量刷新某一片，不重建整页）。
+    // 块卡片：data-src-id 为派生块 id（shhj__gui 等），与容器 id（父 id）不同，可直接定位替换。
     // outerHTML 替换会销毁旧卡片（其挂载的跑马灯监听同步失效），latest 需重启跑马灯。
     function updateCard(sourceView) {
       const container = document.querySelector('.news-source[data-src-id="' + sourceView.id + '"]');
@@ -247,34 +345,124 @@
       listContainer.innerHTML = GROUPS.map(group => {
         const groupSources = sourcesByGroup[group.id] || [];
         if (!groupSources.length) return '';
+        // 组内所有源（含块派生源）均作为独立卡片平铺到 2 列网格，不做嵌套容器；
+        // 注册顺序即显示顺序（块源按父源 blocks 声明序）。「N 源」按真实数据源口径计
+        // （块源不计：父源一次抓取拆 N 块卡片，数据源口径仍是 1 个）
+        // 「上海市生态环境局」组：块卡片最多 6 张（沪环土/沪环规…），超出部分不再平铺，
+        // 组底部追加一条水平 banner「查看更多」→ 跳转 shhj_all.html（全部公文页，按文号分类）
+        const isShhjGroup = group.id === 'huanbao';
+        // 沪环组卡片排序（2026-08-27 用户要求，与页面 A 收藏板块自动匹配）：
+        //  1.「沪环土」恒为第 1 张
+        //  2. 已收藏的分类（整体优先 —— 收藏 ≤5 个时全部展示；内部按「近 3 天有新条目 > 收藏顺序」排，
+        //     仅当收藏超过 5 个时，无新条目的收藏才会被挤出）
+        //  3. 未收藏但近 3 天有新条目的分类
+        //  4. 其余（保持注册顺序）
+        let groupCards = groupSources;
+        if (isShhjGroup) {
+          const starOrder = window.NewsStars ? window.NewsStars.ordered() : [];
+          const hasFresh = src => (src.items || []).some(it => Registry.isRecent(it.date));
+          const cardRank = src => {
+            const name = (src.name || '').trim();
+            if (name === '沪环土') return 0;
+            if (starOrder.indexOf(name) >= 0) return 1;   // 收藏分类整体优先级最高（沪环土之后）
+            if (hasFresh(src)) return 2;
+            return 3;
+          };
+          groupCards = groupSources.slice().sort((a, b) => {
+            const ra = cardRank(a), rb = cardRank(b);
+            if (ra !== rb) return ra - rb;
+            if (ra === 1) {   // 收藏内部：有新条目的在前，再按收藏顺序（与页面 A 标签条一致）
+              const fa = hasFresh(a) ? 0 : 1, fb = hasFresh(b) ? 0 : 1;
+              if (fa !== fb) return fa - fb;
+              const ia = starOrder.indexOf((a.name || '').trim());
+              const ib = starOrder.indexOf((b.name || '').trim());
+              return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
+            }
+            return 0;   // 其余保持注册顺序（sort 稳定）
+          }).slice(0, 6);
+        }
+        const cards = groupCards.map(source => buildCardHTML(source)).join('');
+        const realSourceCount = FETCHABLE.filter(s => s.group === group.id).length;
+        const cntText = group.id === 'latest'
+          ? ((groupSources[0] && groupSources[0].items ? groupSources[0].items.length : 0) + ' 条')
+          : (realSourceCount + ' 源');
+        let banner = '';
+        if (isShhjGroup) {
+          // 统计口径与页面 A（shhj_all.html）完全一致：直接用父缓存条目，按文号前缀（docPrefix）分组。
+          // 不再按块卡片 items 求和 —— 旧口径会因「沪环土」与「沪环土壤」等前缀包含关系重复计数
+          // （曾出现 首页 770 条 vs 页面 A 706 条 的不一致）。
+          const parentCache = Registry.loadCache('shhj');
+          const shhjItems = (parentCache && parentCache.items) || [];
+          const catCounts = {};
+          for (const it of shhjItems) {
+            const p = (window.ShhjCommon && window.ShhjCommon.docPrefix(it)) || '其他';
+            catCounts[p] = (catCounts[p] || 0) + 1;
+          }
+          const catKeys = Object.keys(catCounts);
+          const totalShhj = shhjItems.length;
+          const starCount = catKeys.filter(k => window.NewsStars && window.NewsStars.isStarred(k)).length;
+          const starText = starCount ? ' · ⭐' + starCount + ' 个关注' : '';
+          banner = '<a class="more-banner" data-more-all="1" title="查看上海市生态环境局全部公文（按文号分类）">' +
+            '查看更多<small>（共 ' + totalShhj + ' 条，' + catKeys.length + ' 个分类' + starText + '）</small>' +
+            '<span class="more-arrow">»</span></a>';
+        }
         return '<div class="news-group ' + group.cls + '">' +
-          '<div class="group-title">' + group.name + '<span class="cnt">' + groupSources.length + ' 源</span></div>' +
-          '<div class="news-list">' + groupSources.map(source => buildCardHTML(source)).join('') + '</div>' +
+          '<div class="group-title">' + group.name + '<span class="cnt">' + cntText + '</span></div>' +
+          '<div class="news-list">' + cards + '</div>' + banner +
         '</div>';
       }).join('');
       requestAnimationFrame(() => startMarquee());   // 等 DOM 就绪后再启动跑马灯
     }
 
     // ============ 渲染：底部「数据来源」表格 ============
-    // 只列真实数据源（SOURCES），不含「🔥 最新」跨源聚合视图（它不是数据源，顶部已有独立卡片）
+    // 只列真实数据源：普通源各 1 行；virtual 父源也只 1 行（聚合其 N 个块），
+    // 块派生源不占行 —— 同 URL 同一次抓取，仅呈现层按文号拆分，数据源口径仍是 1 个
+    // 「本次抓取」四态：⏳ 抓取中 / ✓ 实时（本次真联网抓到）/ ✓ 缓存（间隔内复用，未联网）/
+    // ⚠ 存缓存失败（抓到了但写不进存储 → 下次必重抓）/ ✗ 用缓存（联网失败回退）
     function renderSourceTable() {
       const tableBody = document.getElementById('srcTableBody');
-      tableBody.innerHTML = SOURCES.map((source, index) => {
-        const isLive = liveItems[source.id] && liveItems[source.id].length;
-        const statusCell = isLive ? '<td class="ok">✓ 实时</td>' : '<td class="no">✗ 用缓存</td>';
-        const cached = Registry.loadCache(source.id);
-        const lastSyncText = (cached && cached.items && cached.items.length) ? relativeTime(cached.ts) : '暂无记录';
+      const writeErrors = Registry.getDiag().writeErrors;
+      let rowNo = 0;
+      tableBody.innerHTML = Registry.list().map((source) => {
+        if (source.parent) return '';   // 块派生源：并入父源行（父源一次抓取后按文号拆块呈现）
+        rowNo += 1;                     // 序号只计真实数据源行
+        const isLive = liveFlags[source.id] === true;
+        const isFreshCache = !isLive && liveItems[source.id] && liveItems[source.id].length > 0;
+        const meta = liveMeta[source.id] || {};
+        const backoffLeft = Registry.backoffRemaining(source.id);   // 失败退避剩余（0 = 不在退避期）
+        let statusCell;
+        if (fetchingIds.has(source.id)) {
+          statusCell = '<td class="fetch">⏳ 抓取中</td>';
+        } else if (isLive && writeErrors[source.id]) {
+          // 抓到了但写不进 IndexedDB → 下次必重抓。注：不可再加 hasCache 判断 ——
+          // saveCache 会先更新内存镜像，loadCache 恒为真，加上就永远显示不出来（2026-09-03 修复）
+          statusCell = '<td class="no" title="抓取成功，但缓存写入失败：' + escapeHtml(writeErrors[source.id]) + '。下次刷新必重新抓取">⚠ 存缓存失败</td>';
+        } else if (isLive && meta.emptyProbe) {
+          statusCell = '<td class="ok" title="本次真联网抓取成功，但解析出的条目为空（沿用上次缓存内容，仅刷新探测时间）">✓ 实时·无更新</td>';
+        } else if (isLive) {
+          statusCell = '<td class="ok" title="本次刷新真联网抓取成功">✓ 实时</td>';
+        } else if (isFreshCache) {
+          statusCell = '<td class="ok" title="刷新间隔内，直接复用本地缓存（未联网）">✓ 缓存</td>';
+        } else if (backoffLeft > 0) {
+          statusCell = '<td class="no" title="上次联网失败，' + Math.ceil(backoffLeft / 60000) + ' 分钟后自动重试">⏸ ' + Math.ceil(backoffLeft / 60000) + ' 分后重试</td>';
+        } else {
+          statusCell = '<td class="no" title="联网失败，回退上次成功抓取的本地缓存">✗ 用缓存</td>';
+        }
+        const lastOk = Registry.lastOkTs(source.id);   // 最近一次成功联网时间（含"抓到但无更新"的探测）
+        const lastSyncText = lastOk ? relativeTime(lastOk) : '暂无记录';
 
-        const groupMeta = Registry.groupMeta(source.group);   // 分组标签（财经/土壤/规划）
+        const groupMeta = Registry.groupMeta(source.group);   // 分组标签（财经/土壤/环保/规划）
         const groupTag = (groupMeta && groupMeta.tag)
           ? '<span class="g-tag ' + groupMeta.tagCls + '">' + groupMeta.tag + '</span>' : '';
+        // 2026-08-27 用户要求：底部表格不再显示「★ 沪环土 · 沪环规 · …」收藏分类标签
+        const nameCell = '<td class="name">' + escapeHtml(source.name) + groupTag + '</td>';
 
         const urlCell = '<td class="url"><a href="' + escapeHtml(source.url) + '" target="_blank" rel="noopener">' + escapeHtml(source.url) + '</a></td>';
         const rowAttr = ' data-url="' + escapeHtml(source.url) + '" title="点击查看原始页面：' + escapeHtml(source.url) + '"';
 
         return '<tr' + rowAttr + '>' +
-          '<td class="idx">' + (index + 1) + '</td>' +
-          '<td class="name">' + escapeHtml(source.name) + groupTag + '</td>' +
+          '<td class="idx">' + rowNo + '</td>' +
+          nameCell +
           urlCell +
           statusCell +
           '<td class="lastsync">' + lastSyncText + '</td>' +
@@ -282,8 +470,35 @@
       }).join('');
 
       const noteBox = document.getElementById('noteBox');
-      noteBox.innerHTML = '<b>数据获取方式：</b>页面通过公共 CORS 代理实时抓取各官方站点原始页面，并在本机用内置规则解析（<b>无需启动任何服务，直接打开本页即可</b>）。' +
-        '若代理被网络环境拦截、或某站点有反爬，则该源自动使用上次成功抓取的本地缓存。点击来源名称可查看原始页面。';
+      // 存储健康摘要：显示缓存实际存放处（IndexedDB / 内存模式）与已存源数
+      const d = Registry.getDiag();
+      const n = Registry.cacheKeyCount();
+      const storageText = d.storage === 'idb'
+        ? '新闻缓存与设置项全部存于 <b>IndexedDB</b>（磁盘级容量） · 已存 ' + n + '/' + FETCHABLE.length + ' 源'
+        : (d.storage === 'mem'
+          ? '<span style="color:#c62828">IndexedDB 不可用，已退化为内存模式</span>：本次会话可用，关闭页面即丢失'
+          : '存储初始化中…');
+      const missing = FETCHABLE.filter(s => !Registry.loadCache(s.id)).map(s => s.name);
+      const missLine = missing.length ? ' · <span style="color:#c62828">暂无缓存：' + missing.map(escapeHtml).join('、') + '</span>' : '';
+      noteBox.innerHTML = '<b>数据获取方式：</b>打开本页时，借助公共代理服务直接抓取各官方站点的原始页面，在本机解析出新闻条目（<b>无需启动任何服务，直接打开本页即可</b>）。' +
+        '共 ' + FETCHABLE.length + ' 个数据源；其中「上海市生态环境局」按日期从新到旧翻页，只抓缓存里没有的新内容，再按文号（沪环土/沪环规等）分到各卡片。' +
+        '<b>刷新间隔：</b>1 小时内重复打开直接用本地缓存，不重复抓取（状态「✓ 缓存」）；更新慢的源（如上海市生态环境局、国家税务总局）间隔放宽，但<b>最长不超过 12 小时</b>（2026-09-02 起，原 24 小时）。' +
+        '若某源一直抓不到（代理被拦截、站点反爬等），就先用上次成功的本地缓存（状态「✗ 用缓存」），并<b>拉长重试间隔</b>：失败一次等 5 分钟，再失败翻倍，最长等 1 小时（状态「⏸ N 分后重试」），' +
+        '接口恢复后自动回到实时。点击来源名称可查看原始页面。<br>' +
+        '🩺 <b>缓存诊断：</b>' + storageText + missLine;
+
+      // 本地存储占用：显示在「清除全部缓存」按钮旁。
+      // 2026-09-03：全部数据（新闻缓存 + 设置项）存 IndexedDB，不再涉及 localStorage。
+      // 估算按 UTF-16 每字符 2 字节（registry.cacheBytes 同口径）
+      const cacheSizeEl = document.getElementById('cacheSizeInfo');
+      if (cacheSizeEl) {
+        const fmt = b => (b <= 0 ? '0 KB' : (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'));
+        const bytes = Registry.cacheBytes();
+        cacheSizeEl.textContent = d.storage === 'idb'
+          ? '本地存储占用：IndexedDB 约 ' + fmt(bytes) + '（新闻缓存 + 设置项）'
+          : 'IndexedDB 不可用：缓存仅存在于内存，关闭页面即丢失';
+        cacheSizeEl.title = '本看板所有数据（新闻缓存 / 设置 / 收藏）均存于 IndexedDB，不使用 localStorage';
+      }
 
     }
 
@@ -304,6 +519,18 @@
         copyText(prompt);
         showSnackbar('已复制，可去 DeepSeek 粘贴');
         window.open('https://chat.deepseek.com', '_blank', 'noopener');
+        return;
+      }
+      // 「查看更多」banner（上海市生态环境局组底部）：跳转页面 A（shhj_all.html，全部公文）
+      if (e.target.closest('[data-more-all]')) {
+        window.open('shhj_all.html', '_blank', 'noopener');
+        return;
+      }
+      // 沪环块卡片头部（沪环土/沪环规…）：带 ?tag=文号 跳转页面 A（不跳原始站）
+      const moreTag = e.target.closest('[data-more-tag]');
+      if (moreTag) {
+        const tag = moreTag.getAttribute('data-more-tag') || '';
+        window.open('shhj_all.html' + (tag ? '?tag=' + encodeURIComponent(tag) : ''), '_blank', 'noopener');
         return;
       }
       const linkEl = e.target.closest('[data-url]');
@@ -352,9 +579,10 @@
       const el = document.getElementById('updated');
       if (!el) return;
       let latestTs = 0;
-      for (const source of SOURCES) {
-        const cached = Registry.loadCache(source.id);
-        if (cached && cached.ts > latestTs) latestTs = cached.ts;
+      for (const source of FETCHABLE) {   // 只看抓取单元（块派生源无独立缓存，数据随父源）
+        // 用 lastOkTs（最近一次成功联网）而非缓存条目时间：抓到但无更新的探测也计入
+        const ts = Registry.lastOkTs(source.id);
+        if (ts > latestTs) latestTs = ts;
       }
       el.textContent = latestTs > 0 ? '数据更新于 ' + relativeTime(latestTs) : '数据更新于 暂无记录';
     }
@@ -438,8 +666,7 @@
       // 鼠标进入暂停、移出继续
       function handleMouseEnter() { hoverPaused = true; lastFrameTime = performance.now(); }
       function handleMouseLeave() {
-        hoverPaused = false;
-        lastFrameTime = performance.now();
+        hoverPaused = false; lastFrameTime = performance.now();
         if (direction === 0) { direction = 1; offset = 0; lastProgramOffset = 0; list.scrollTop = 0; }  // 暂停期间已到底 → 回顶继续
       }
       card.addEventListener('mouseenter', handleMouseEnter);
@@ -464,36 +691,58 @@
     }
 
     // ============ 抓取调度：按代理并行抓取，每完成一源回调一次进度 ============
-    // 多代理并行：按代理数把源均分桶，每桶固定一个「首选代理」并在桶内串行抓取，
+    // 多代理并行：按 LPT 贪心把源分到各代理桶（见 fetchAllSources），每桶固定一个「首选代理」并在桶内串行抓取，
     // 各桶之间用 Promise.all 并行 —— 实现「不同代理并发、同一代理不并发」，
-    // 避免同时打爆单个代理而触发限流/封禁；单代理失败时才回退其他代理（量少，风险可控）。
-    // onProgress(done, total)：每完成一个源回调一次，供 UI 更新「抓取中 n/N」。
-    // 返回：本次实时抓取结果 { liveItems }
-    // 各桶之间用 Promise.all 并行 —— 实现「不同代理并发、同一代理不并发」，
-    // 避免同时打爆单个代理而触发限流/封禁；单代理失败时才回退其他代理（量少，风险可控）。
+    // 避免同时打爆单个首选代理而触发限流/封禁；单代理失败时才回退其他代理（量少，风险可控）。
+    // 只调度 FETCHABLE；块派生源不占位（数据来自父源一次抓取后拆分）。
+    // onProgress(done, total, srcId, result)：每完成一源回调一次，result = { items, live }（见 registry.fetchItems）
+    // 返回：本次结果 { liveItems, liveFlags }
     // 增量刷新：任一源抓取完成即更新「该源卡片」→ 同时刷新「🔥 最新」+ 底部状态，不必等全部抓完。
+    // 若完成的是 virtual 父源（如 shhj），其块卡片数据全部来自父源，需一并刷新。
     function refreshIncremental(changedId) {
       const viewData = getMerged();                       // 实时>缓存>空，每期间算一次
       updateCard(viewData[0]);                            // 最新为第 0 项，跨源聚合，任一源变化都可能影响
-      const changed = viewData.find(v => v.id === changedId);
-      if (changed) updateCard(changed);                   // 本次抓到的这一片
+      const changedDef = Registry.get(changedId);
+      for (const v of viewData) {
+        if (v.id === changedId) updateCard(v);                                      // 该源自身卡片
+        else if (changedDef && changedDef.virtual && v.parent === changedId) updateCard(v);  // 父源抓完 → 各块卡片
+      }
       renderSourceTable();
       renderUpdatedTime();
     }
     async function fetchAllSources(force, onProgress) {
-      const result = { liveItems: {} };
-      const total = SOURCES.length;
-      const proxyCount = Registry.PROXY_COUNT;
-      const buckets = Array.from({ length: proxyCount }, () => []);
-      SOURCES.forEach((source, i) => buckets[i % proxyCount].push({ source, preferred: i % proxyCount }));
+      const result = { liveItems: {}, liveFlags: {}, liveMeta: {} };
+      const total = FETCHABLE.length;
+      // 调度提速（LPT 贪心，自适应、无硬编码）：以缓存中记录的上轮抓取耗时 dur 为估算，
+      // 耗时大的源优先分配进「累计负载最小」的代理桶 —— 慢源最先开工、各桶总时长最均衡，整体完成最快；
+      // 首跑无历史时估算全相等，退化为均匀分配。桶号即该桶的首选代理下标。
+      // 注：registry 的 sticky proxy（缓存 meta.proxy）会覆盖桶的首选代理 —— 上轮成功过的代理优先，
+      // 避免对"仅个别代理可达"的站点每轮先撞死代理。
+      // 估时：有历史用缓存 dur；无历史时分页源（需逐页抓取、更慢，如 shhj 按年翻页）给更高初始估时 → 优先开工
+      const est = s => { const c = Registry.loadCache(s.id); if (c && c.dur) return c.dur + 1; return (s.paged ? 15 : 3) + 1; };
+      const buckets = Array.from({ length: Registry.PROXY_COUNT }, (_, i) => ({ preferred: i, load: 0, jobs: [] }));
+      for (const source of FETCHABLE.slice().sort((a, b) => est(b) - est(a))) {
+        let best = buckets[0];
+        for (const b of buckets) if (b.load <= best.load) best = b;
+        best.jobs.push(source);
+        best.load += est(source);
+      }
 
       let done = 0;   // JS 单线程事件循环，各桶回调同步递增 done，天然无竞争
       await Promise.all(buckets.map(bucket => (async () => {
-        for (const { source, preferred } of bucket) {
-          const items = await Registry.fetchItems(source, force, preferred);
+        for (const source of bucket.jobs) {
+          fetchingIds.add(source.id);
+          renderSourceTable();   // 底部表格即时显示「⏳ 抓取中」
+          const r = await Registry.fetchItems(source, force, bucket.preferred);   // { items, live } | null
+          fetchingIds.delete(source.id);
           done++;
-          if (items) result.liveItems[source.id] = items;
-          if (onProgress) onProgress(done, total, source.id);   // 拉到一源即回报，触发增量刷新
+          // r = { items, live, emptyProbe?, backoff? } | null（网络失败）
+          // 退避跳过（backoff>0）无 items，也要记进 liveMeta，底部表格据此显示「⏸ N 分后重试」
+          if (r) {
+            if (r.items) { result.liveItems[source.id] = r.items; result.liveFlags[source.id] = !!r.live; }
+            result.liveMeta[source.id] = { emptyProbe: !!r.emptyProbe, backoff: r.backoff || 0 };
+          }
+          if (onProgress) onProgress(done, total, source.id, r);   // 拉到一源即回报，触发增量刷新
         }
       })()));
       return result;
@@ -505,13 +754,27 @@
       if (!el) return;
       el.style.display = visible ? 'inline' : 'none';
       if (visible) {
-        el.textContent = (total && total > 0) ? ('抓取中 ' + done + '/' + total + '…') : '抓取中…';
+        // 准确描述：并行抓取所有「可联网」源（每源按自身刷新间隔或 force 判断），每完成一源进度 +1。
+        // 非全量历史：各源按自身策略取增量/最新（如 shhj 每年最新 1 页 + 随机 1 页）。
+        el.textContent = (total && total > 0) ? ('联网抓取中 ' + done + '/' + total + ' 源…') : '联网抓取中…';
       }
     }
 
-    // ============ 启动：首屏渲染（不空白）→ 联网抓取 → 合并一次 → 重渲染 ============
-    // force=true 忽略 1 小时缓存强制联网；false 仅当源超 1 小时且无缓存时才联网
+    // ============ 启动：装载 IndexedDB 缓存 → 首屏渲染（不空白）→ 联网抓取 → 重渲染 ============
+    // force=true 忽略刷新间隔强制联网；false 时各源按自身间隔（默认 1h，低频源最长 12h）判断
     async function loadNews(force) {
+      if (newsLoading) { showSnackbar('正在抓取中，请稍候'); return; }   // 防连点：避免重复打爆公共代理
+      newsLoading = true;
+      try {
+      // 0) 存储就绪：initStorage 把 IndexedDB 的 caches + kv 载入内存镜像，
+      //    必须在任何渲染/读设置之前完成，否则首屏会当缓存为空、设置全是默认值
+      await Registry.initStorage();
+      // 0) 设置与收藏从 IndexedDB kv 载入（2026-09-03：原 localStorage 已弃用）。
+      //    收藏载入必须在 initStorage 之后 —— 镜像未就绪时读到的是空值
+      loadSettings();
+      syncSettingsUI();
+      if (window.NewsStars) { try { window.NewsStars.load(); } catch (e) {} }
+
       // 1) 先用缓存/历史数据渲染一次，避免首屏空白
       const initialView = getMerged();
       renderNews(initialView);
@@ -521,12 +784,20 @@
 
       // 2) 联网抓取全部源，右上角实时显示进度
       liveItems = {};
-      showFetching(true, 0, SOURCES.length);
-      const result = await fetchAllSources(force, (done, total, srcId) => {
+      liveFlags = {};
+      liveMeta = {};
+      showFetching(true, 0, FETCHABLE.length);
+      const result = await fetchAllSources(force, (done, total, srcId, r) => {
         showFetching(true, done, total);            // 进度 n/N
+        if (srcId && r) {                           // 边抓边记：增量刷新期间即可读到
+          if (r.items) { liveItems[srcId] = r.items; liveFlags[srcId] = !!r.live; }
+          liveMeta[srcId] = { emptyProbe: !!r.emptyProbe, backoff: r.backoff || 0 };
+        }
         if (srcId) refreshIncremental(srcId);       // 每拉到一源即增量刷新该片 + 最新栏
       });
       liveItems = result.liveItems;
+      liveFlags = result.liveFlags;
+      liveMeta = result.liveMeta;
       showFetching(false);
 
       // 3) 用合并后的实时数据重渲染（getMerged 每周期只算一次，避免重复计算）
@@ -534,33 +805,45 @@
       renderNews(refreshedView);
       renderSourceTable();
       renderUpdatedTime();
+      } finally {
+        newsLoading = false;
+      }
     }
 
     // ============ 设置交互 ============
     document.getElementById('maxInput').addEventListener('input', e => {
       MAX_PER_SOURCE = clampInt(e.target.value, 5, 1, 12);
-      localStorage.setItem(STORAGE_KEY.maxPerSource, MAX_PER_SOURCE);
+      Registry.setKV(STORAGE_KEY.maxPerSource, MAX_PER_SOURCE);
       renderNews(getMerged());
     });
     document.getElementById('autoChk').addEventListener('change', e => {
       AUTO_ONLINE = e.target.checked;
-      localStorage.setItem(STORAGE_KEY.autoOnline, AUTO_ONLINE ? '1' : '0');
-      loadNews();   // 切换自动加载时仍按 1 小时缓存间隔判断，不强制
+      Registry.setKV(STORAGE_KEY.autoOnline, AUTO_ONLINE ? 1 : 0);
+      loadNews();   // 切换自动加载时仍按各源刷新间隔判断，不强制
     });
-    // 「清除全部缓存」：清空所有来源的本地缓存，并即时以空数据重渲染（下次联网重新抓取）
-    document.getElementById('clearCacheBtn').addEventListener('click', () => {
-      Registry.clearAllCache();
+    // 「清除全部缓存」：二次确认后清空本地全部数据（IndexedDB 的 caches 表 + kv 表），
+    // 并即时以空数据重渲染。await 删除完成（IndexedDB 异步落盘），避免刚清除就打开页面 A 读到旧缓存；
+    // 收藏星标（news_star_tags）写入空收藏而非删除键 —— 否则 star-store 的 load() 会自动恢复默认收藏（沪环土/沪环规）
+    document.getElementById('clearCacheBtn').addEventListener('click', async () => {
+      if (!window.confirm('确定要清除全部本地数据吗？\n\n将清除：\n· 新闻缓存（IndexedDB）\n· 收藏星标（沪环土/沪环规等 ★）\n· 翻页游标\n· 用户设置（每栏条数 / 自动联网 / 解读提示词）\n\n此操作不可撤销，清除后需重新联网抓取。')) {
+        return;
+      }
+      await Registry.clearAllCache();   // 一次清空 caches + kv 两张表（缓存 / 设置 / 收藏 / 游标 / 退避记录）
+      // 收藏写空（防默认收藏自动恢复）；其余设置项保持已删除状态 → 读时回退默认值
+      if (window.NewsStars) { try { window.NewsStars.reset(); } catch (e) {} }
+      MAX_PER_SOURCE = 5;
+      AUTO_ONLINE = true;
+      syncSettingsUI();   // 输入框/复选框/提示词恢复默认（提示词已随 kv 清空，loadPrompts 回退硬编码默认）
       liveItems = {};
+      liveFlags = {};
+      liveMeta = {};
       renderNews(getMerged());
       renderSourceTable();
       renderUpdatedTime();
-      showSnackbar('已清除全部来源的本地缓存');
+      showSnackbar('已清除全部本地数据（缓存 · 收藏 · 设置）');
     });
-    document.getElementById('maxInput').value = MAX_PER_SOURCE;
-    document.getElementById('autoChk').checked = AUTO_ONLINE;
 
     // ============ 解读提示词：加载已存值填充输入框，输入时实时保存并更新预览 ============
-    // ============ 解读提示词：加载已存值填充输入框，聚焦时实时预览拼接结果 ============
     // 拼接格式（与「解读」按钮实际复制到 DeepSeek 的内容一致）：
     //   {url}，标题：{示例新闻标题}，解读下内容。{提示词}
     // 预览用示例链接/标题展示格式；聚焦哪个输入框就预览哪个分类，输入时实时刷新
@@ -581,10 +864,9 @@
       if (textEl) textEl.textContent = '聚焦上方任一输入框，此处实时显示拼接结果';
     }
 
-    const PROMPTS = loadPrompts();
+    // 提示词输入框：值由 syncSettingsUI() 填充（须等 initStorage 载入 kv 后才有意义），此处只绑事件
     for (const el of document.querySelectorAll('#promptBody input[data-cat]')) {
       const cat = el.getAttribute('data-cat');
-      el.value = PROMPTS[cat] || '';
       el.addEventListener('input', () => {
         const cur = loadPrompts();
         cur[cat] = el.value.trim();
