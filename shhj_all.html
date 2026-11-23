@@ -171,6 +171,11 @@ body { background: #f7f8fa; }
   const PARENT = 'shhj';                       // 父源 id
   const MAX_PAGE = 30;                         // 单年翻页安全上限（每年 ≤166 条 / 10 ≈ 17 页，留余量防异常循环）
   const MAX_ITEMS = 1000;                      // 缓存上限（与 shhj.js itemLimit 一致）
+  // 落盘节流（2026-10-20）：全量/当年抓取不再「每翻一页整表重写缓存」（700 条约 0.4MB × 页数）。
+  // 内存里累积，满足「累计新增 ≥100 条」或「距上次写入 ≥15 秒」任一条件才写一次；结束必写。
+  // 中途关页面最多丢这一小段增量；翻页游标每页都保存，下次可从这里续抓，不会真丢数据。
+  const SAVE_EVERY_N = 100;
+  const SAVE_EVERY_MS = 15000;
   const C = window.ShhjCommon;   // 共享纯函数（docPrefix/colorFor/parseDate/dateSort 等）
 
   // ===== 状态 =====
@@ -352,6 +357,43 @@ body { background: #f7f8fa; }
     return (c && c.items) ? c.items : [];
   }
 
+  // ===== 单页抓取（超时放宽 + 失败原位重试 + sticky proxy）=====
+  // 背景（2026-09-04 实测）：接口每页返回公文全文（txt/txt3 字段），单页 59KB~596KB，
+  // 经代理转发耗时 3.4s~14.4s 剧烈波动 —— 原 8s 默认超时会把大页判为失败，
+  // 即页面提示的「N 页失败已跳过」。对策：
+  //  1) 超时放宽到 25s（大页实测最长 14.4s，留足余量）；
+  //  2) 失败原位重试 2 次，重试前短暂退避，给代理喘息；
+  //  3) sticky proxy：记住上一页成功的代理下标，下页优先用它（当前仅剩本地代理时等于无操作，逻辑保留）。
+  const PAGE_TIMEOUT = 25000;
+  const PAGE_RETRY = 2;
+  function sleep(ms) { return new Promise(res => setTimeout(res, ms)); }
+  function loadProxyPref() {
+    const c = Registry.loadCache(PARENT) || {};
+    return Number.isInteger(c.proxy) ? c.proxy : undefined;
+  }
+  // 区分「该年真的翻完了（空列表）」与「响应根本没法解析」：
+  // shhj.js 的 parse 在 JSON 解析失败 / code!==0 时都返回 []，若调用方一律按「空页 = 翻完」
+  // 处理，代理返回 HTML 拦截页或被截断的 JSON 就会被误判成翻完 —— 静默丢掉整页数据，
+  // 既不计入 failCount，页面也不会有任何提示（表现：条数比接口少 10 条却不报失败）。
+  // 这里返回 null 表示「本次响应无效」，交由调用方按该页失败处理。
+  function parseRows(def, txt) {
+    try { const j = JSON.parse(txt); if (!(j && j.code === 0 && j.page)) return null; }
+    catch (e) { return null; }
+    return def.parse(txt, def) || [];
+  }
+  // 返回 { r: null=三次都失败 | {txt, proxy}, pref: 本次结束后的首选代理 }
+  async function fetchPage(def, body, pref) {
+    for (let k = 0; k <= PAGE_RETRY; k++) {
+      if (k) await sleep(800 * k);                       // 重试前退避，给代理喘息
+      let r = null;
+      try { r = await Registry.fetchViaProxy(def.list, { method: def.method || 'POST', body, minLen: 50, timeout: PAGE_TIMEOUT }, pref); }
+      catch (e) { r = null; }
+      if (r) return { r, pref };
+      if (Number.isInteger(pref) && Registry.PROXY_COUNT) pref = (pref + 1) % Registry.PROXY_COUNT;
+    }
+    return { r: null, pref };
+  }
+
   // ===== 获取全部（「刷新获取」按钮触发；打开页面仅自动刷当年） =====
   // 语义：按年顺序（最新年→早年）逐页翻取，直到「接口返回空页」才认为该年翻完，
   // 翻完一年自动进入下一年；全部年份翻完 = 完成。不设「连续 3 旧」提前停止阀
@@ -384,6 +426,8 @@ body { background: #f7f8fa; }
       const knownSet = new Set(known.map(it => it.url || it.title));
       let all = known.slice();
       let gotAny = false, failCount = 0, reqCount = 0;
+      let dirty = 0, lastSave = Date.now();     // 待落盘新增条数 / 上次落盘时间（节流用）
+      let proxyPref = loadProxyPref();          // sticky proxy：沿用上轮成功代理
       const startYi = Math.max(years.indexOf(cursor.year), 0);
       for (let yi = startYi; yi < years.length; yi++) {
         const year = years[yi];
@@ -391,9 +435,10 @@ body { background: #f7f8fa; }
         let yearPages = 0;
         while (reqCount < 500) {
           const body = JSON.stringify(Object.assign({}, def.body || {}, { pageNo, pageSize, documentPublishYear: year }));
-          let r = null;
-          try { r = await Registry.fetchViaProxy(def.list, { method: def.method || 'POST', body, minLen: 50 }, undefined); }
-          catch (e) { r = null; }
+          const fp = await fetchPage(def, body, proxyPref);
+          const r = fp.r;
+          proxyPref = fp.pref;
+          if (Number.isInteger(r && r.proxy)) proxyPref = r.proxy;   // 记住本页成功代理
           reqCount++;
           if (!r) {
             failCount++;
@@ -402,25 +447,52 @@ body { background: #f7f8fa; }
             updateProgress(year, pageNo, yearPages, all.length, failCount);
             continue;
           }
-          const rows = (def.parse(r.txt, def)) || [];
+          let rows = parseRows(def, r.txt);
+          if (rows === null) {   // 响应无效：按该页失败处理，不能当作「该年翻完」
+            failCount++;
+            if (failCount > 10) { showToast('网络连续失败，已停止（' + failCount + ' 页失败）'); break; }
+            pageNo++;
+            updateProgress(year, pageNo, yearPages, all.length, failCount);
+            continue;
+          }
           if (!yearPages) {
-            // 首页拿 count 估算该年总页数（仅用于进度显示）
+            // 首页拿 count 估算该年总页数（仅用于进度显示与空页校验）
             try { const j = JSON.parse(r.txt); if (j && j.page && j.page.count) yearPages = Math.ceil(j.page.count / pageSize); } catch (e) {}
           }
+          if (!rows.length && yearPages && pageNo < yearPages) {
+            // count 显示该年还有页却拿到空页：接口偶发空响应，原页重试一次再判定，避免静默丢页
+            const again = await fetchPage(def, body, proxyPref);
+            proxyPref = again.pref;
+            const rows2 = again.r ? parseRows(def, again.r.txt) : null;
+            if (rows2 && rows2.length) rows = rows2;
+            else {
+              failCount++;
+              if (failCount > 10) { showToast('网络连续失败，已停止（' + failCount + ' 页失败）'); break; }
+              pageNo++;
+              updateProgress(year, pageNo, yearPages, all.length, failCount);
+              continue;
+            }
+          }
           if (!rows.length) break;   // 空页 = 该年翻完
-          let anyNew = false;
+          let newCount = 0;
           for (const it of rows) {
             const k = it.url || it.title;
-            if (k && !knownSet.has(k)) { knownSet.add(k); all.push(it); anyNew = true; }
+            if (k && !knownSet.has(k)) { knownSet.add(k); all.push(it); newCount++; }
           }
-          gotAny = gotAny || anyNew;
-          if (anyNew) {
-            // 获取中同步刷新页面条目（用户要求：抓取过程实时看到条目增长）
+          gotAny = gotAny || newCount > 0;
+          if (newCount) {
+            // 获取中同步刷新页面条目（用户要求：抓取过程实时看到条目增长）——
+            // 只重绘内存视图，不每页落盘；落盘按「100 条 / 15 秒」节流（见 SAVE_EVERY_*）
+            dirty += newCount;
             all = all.sort((a, b) => C.dateSort(a, b)).slice(0, MAX_ITEMS);
-            await Registry.saveCache(PARENT, all, { dur: 0 });
-            allItems = loadFromCache();
+            allItems = all;
             page = 1;
             render();
+            if (dirty >= SAVE_EVERY_N || Date.now() - lastSave >= SAVE_EVERY_MS) {
+              await Registry.saveCache(PARENT, all, { dur: 0, proxy: proxyPref });
+              dirty = 0;
+              lastSave = Date.now();
+            }
           }
           cursor = { year, page: pageNo + 1 };
           saveCursor(cursor);
@@ -430,7 +502,7 @@ body { background: #f7f8fa; }
         if (yi === years.length - 1) clearCursor();   // 全部翻完：清游标
       }
       all = all.sort((a, b) => C.dateSort(a, b)).slice(0, MAX_ITEMS);
-      await Registry.saveCache(PARENT, all, { dur: 0 });
+      await Registry.saveCache(PARENT, all, { dur: 0, proxy: proxyPref });
       allItems = loadFromCache();
       Stars.prune(allItems.map(it => C.docPrefix(it)));
       page = 1;
@@ -468,11 +540,14 @@ body { background: #f7f8fa; }
       const knownSet = new Set(known.map(it => it.url || it.title));
       let all = known.slice();
       let pageNo = 1, yearPages = 0, failCount = 0, gotRaw = false;
+      let dirty = 0, lastSave = Date.now();     // 待落盘新增条数 / 上次落盘时间（节流用）
+      let proxyPref = loadProxyPref();          // sticky proxy：沿用上轮成功代理
       while (true) {
         const body = JSON.stringify(Object.assign({}, def.body || {}, { pageNo, pageSize, documentPublishYear: year }));
-        let r = null;
-        try { r = await Registry.fetchViaProxy(def.list, { method: def.method || 'POST', body, minLen: 50 }, undefined); }
-        catch (e) { r = null; }
+        const fp = await fetchPage(def, body, proxyPref);
+        const r = fp.r;
+        proxyPref = fp.pref;
+        if (Number.isInteger(r && r.proxy)) proxyPref = r.proxy;   // 记住本页成功代理
         if (!r) {
           failCount++;
           if (failCount > 10) { showToast('网络连续失败，已停止（' + failCount + ' 页失败）'); break; }
@@ -481,22 +556,49 @@ body { background: #f7f8fa; }
           continue;
         }
         gotRaw = true;
-        const rows = (def.parse(r.txt, def)) || [];
+        let rows = parseRows(def, r.txt);
+        if (rows === null) {   // 响应无效：按该页失败处理，不能当作「当年翻完」
+          failCount++;
+          if (failCount > 10) { showToast('网络连续失败，已停止（' + failCount + ' 页失败）'); break; }
+          pageNo++;
+          updateProgress(year, pageNo, yearPages, all.length, failCount);
+          continue;
+        }
         if (!yearPages) {
           try { const j = JSON.parse(r.txt); if (j && j.page && j.page.count) yearPages = Math.ceil(j.page.count / pageSize); } catch (e) {}
         }
+        if (!rows.length && yearPages && pageNo < yearPages) {
+          // count 显示还有页却拿到空页：原页重试一次再判定，避免静默丢页
+          const again = await fetchPage(def, body, proxyPref);
+          proxyPref = again.pref;
+          const rows2 = again.r ? parseRows(def, again.r.txt) : null;
+          if (rows2 && rows2.length) rows = rows2;
+          else {
+            failCount++;
+            if (failCount > 10) { showToast('网络连续失败，已停止（' + failCount + ' 页失败）'); break; }
+            pageNo++;
+            updateProgress(year, pageNo, yearPages, all.length, failCount);
+            continue;
+          }
+        }
         if (!rows.length) break;   // 空页 = 当年翻完
-        let anyNew = false;
+        let newCount = 0;
         for (const it of rows) {
           const k = it.url || it.title;
-          if (k && !knownSet.has(k)) { knownSet.add(k); all.push(it); anyNew = true; }
+          if (k && !knownSet.has(k)) { knownSet.add(k); all.push(it); newCount++; }
         }
-        if (anyNew) {
+        if (newCount) {
+          // 同 fetchAll：只重绘内存视图，落盘按「100 条 / 15 秒」节流
+          dirty += newCount;
           all = all.sort((a, b) => C.dateSort(a, b)).slice(0, MAX_ITEMS);
-          await Registry.saveCache(PARENT, all, { dur: 0 });
-          allItems = loadFromCache();
+          allItems = all;
           page = 1;
           render();
+          if (dirty >= SAVE_EVERY_N || Date.now() - lastSave >= SAVE_EVERY_MS) {
+            await Registry.saveCache(PARENT, all, { dur: 0, proxy: proxyPref });
+            dirty = 0;
+            lastSave = Date.now();
+          }
         }
         pageNo++;
         updateProgress(year, pageNo, yearPages, all.length, failCount);
@@ -504,7 +606,7 @@ body { background: #f7f8fa; }
       // 联网成功即刷新缓存时间戳（即使无新条目），进入 1 小时缓存窗口
       if (gotRaw) {
         all = all.sort((a, b) => C.dateSort(a, b)).slice(0, MAX_ITEMS);
-        await Registry.saveCache(PARENT, all, { dur: 0 });
+        await Registry.saveCache(PARENT, all, { dur: 0, proxy: proxyPref });
         allItems = loadFromCache();
         page = 1;
         render();

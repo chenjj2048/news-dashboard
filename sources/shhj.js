@@ -61,7 +61,8 @@
     itemLimit: 1000,   // 缓存/视图上限。首跑抓满 2 页=60；调大是为「全部公文」页面 A 的
                      // 「加载更多」深翻页预留：页面 A 会把缓存撑大（最多~702条），主页刷新时
                      // 增量重叠判断保证空闲仍只传 1 小页，不会因上限大而多抓，也不会把已有缓存截断回 60
-    // 低频源：公文月更几条。且该接口目前按客户端 TLS 指纹拦截代理转发（真实浏览器可用）。
+    // 低频源：公文月更几条。（2026-11-11 复测：旧 Python 版曾按 TLS 指纹拦截本接口的代理转发，
+    // C# 版 cors本地代理-CSharp 无此问题，POST code=0 正常。）
     // 原 24h，2026-09-02 用户要求「最长不超过 12h，不要有 18 小时还不刷新的」→ 改为 12h
     refreshHours: 12,
     // 年份翻页（2026-08-26 定稿）：严格用原站参数（unitType=0024 + documentPublishYear=年份），
@@ -93,14 +94,17 @@
     // 顺序即显示顺序：沪环土、沪环规靠前，其余按文号/内容排布
     // autoBlock：静态块之外，「沪环」开头的新文号前缀（如沪环人/沪环函）由 registry
     // 在每次组装视图前从数据中自适应提取并动态加块（追加在静态块后），无需改代码
+    // pinned（2026-10-20 用户要求）：主页沪环组共 6 张卡 = 固定 4 张（土/规/评/水）
+    // + 动态 2 张（大气、气候及 autoBlock 自动生成的块竞争）。被 pinned 标记的块恒占固定位，
+    // 不受收藏与新旧影响；大气/气候即使被收藏也不进固定位，只影响动态位的排序。
     autoBlock: { prefix: '沪环' },
     blocks: [
-      { id: 'tu',    name: '沪环土',   filter: byDoc('沪环土') },    // 土壤
-      { id: 'gui',   name: '沪环规',   filter: byDoc('沪环规') },    // 规范性文件
-      { id: 'ping',  name: '沪环评',   filter: byDoc('沪环评') },    // 环评审批
-      { id: 'shui',  name: '沪环水',   filter: byDoc('沪环水') },    // 水环境
-      { id: 'daqi',  name: '沪环大气', filter: byDoc('沪环大气') },  // 大气
-      { id: 'qihou', name: '沪环气候', filter: byDoc('沪环气候') }   // 气候
+      { id: 'tu',    name: '沪环土',   pinned: true, filter: byDoc('沪环土') },    // 土壤
+      { id: 'gui',   name: '沪环规',   pinned: true, filter: byDoc('沪环规') },    // 规范性文件
+      { id: 'ping',  name: '沪环评',   pinned: true, filter: byDoc('沪环评') },    // 环评审批
+      { id: 'shui',  name: '沪环水',   pinned: true, filter: byDoc('沪环水') },    // 水环境
+      { id: 'daqi',  name: '沪环大气', filter: byDoc('沪环大气') },  // 大气（动态位）
+      { id: 'qihou', name: '沪环气候', filter: byDoc('沪环气候') }   // 气候（动态位）
     ],
     parse(raw) {
       // 接口返回 { code:0, msg:'success', page:{ count, list:[{ id, title, publish_date, ... }] } }

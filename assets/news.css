@@ -55,10 +55,18 @@ body { background: #f7f8fa; }
 .news-head .updated { margin-left: auto; font-size: 13px; color: #9aa0ad; }
 .news-head .fetching { font-size: 12px; color: #4e6ef2; background: #eef1ff; padding: 2px 8px; border-radius: 10px; }
 .g-tag { font-size: 11px; font-weight: 400; padding: 1px 6px; border-radius: 4px; margin-left: 6px; }
+/* 横幅是无 href 的 a（shhj）或带 href 的 a（一瑜中的组底）：统一去除链接下划线 */
+.more-banner, .more-banner:hover { text-decoration: none; }
 .g-tag.fin { color: #4e6ef2; background: #eef1ff; }
 .g-tag.soil { color: #2e9e5b; background: #e9f6ee; }
 .g-tag.huanbao { color: #17a2b8; background: #e4f4f7; }
 .g-tag.urban { color: #e67e22; background: #fdf3e7; }
+.g-tag.yanbao { color: #8e44ad; background: #f6eefb; }
+.news-group.g-yanbao .group-title { border-left-color: #8e44ad; }
+/* 组底「全部系列」横幅（def.moreLink 声明的源，如一瑜中的 → yzyz_all.html）：
+   与「上海市生态环境局」查看更多同款灰色样式（.more-banner 基础规则），保持全站一致 */
+/* 组底横幅（def.moreLink 声明的源，如一瑜中的 → yzyz_all.html）：与「上海市生态环境局」
+   查看更多同款灰色样式（直接复用 .more-banner 基础规则），保持全站一致 */
 /* 分块标签（底部表格）：块源行标识，灰底弱化 */
 .g-tag.block-tag { color: #6b7280; background: #f0f2f7; }
 /* 底部表格：块源名称缩进，视觉上归属同一父源 */
@@ -124,6 +132,48 @@ body { background: #f7f8fa; }
 .news-group.g-latest .news-source li .deepseek-btn:hover { background: #4e6ef2; color: #fff; border-color: #4e6ef2; }
 .news-group.g-latest .news-source li .deepseek-btn:active { transform: translateY(1px); }
 
+/* 已读态（2026-10-20）：只有点「解读」才算已读，打开原文不算；已读不可撤销但可再次解读。
+   标题转灰 + 按钮变「✓ 已读」灰底；悬停恢复蓝底，提示可以再点一次。
+   2026-10-29：标题灰化对所有来源卡片生效 —— 在「最新」栏标记已读后，下方各卡片中同一篇
+   （同 data-key）也跟随变灰；下方卡片本身没有解读按钮，点条目打开原文不会产生已读标记。
+   注意：悬停规则必须单独写 —— 已读规则与上面的 :hover 规则特异性相同（都是 5 类 1 元素），
+   写在后面会盖掉悬停，导致鼠标移上去也不变色。下面这条多一个 :hover，稳定优先。 */
+.news-source li.read .tt { color: #a6acba; }
+.news-group.g-latest .news-source li.read .deepseek-btn { color: #9aa0ad; background: #f2f3f6; border-color: #e3e5ec; }
+.news-group.g-latest .news-source li.read .deepseek-btn:hover { color: #fff; background: #4e6ef2; border-color: #4e6ef2; }
+
+/* 「🔥 最新」卡片头部右侧「只看未读」开关（2026-11-09）：安卓风格小滑块（与设置区
+   .switch 同风格同配色，缩小为 32×18 适配头部高度）+ 文字，点击整块切换；
+   开启后最新栏仅显示未读条目。滑块位移 14px = 32 - 2*2 - 14 */
+.news-group.g-latest .src-head .unread-toggle {
+  flex: none; margin-left: 8px;
+  display: inline-flex; align-items: center; gap: 6px;
+  cursor: pointer; user-select: none; white-space: nowrap;
+}
+.news-group.g-latest .src-head .unread-toggle .ut-label {
+  font-size: 11px; font-weight: 400; color: #6b7280;
+  /* 细字重 + 极轻白色浮雕阴影：小字在渐变头部上更轻盈通透，白色高光把文字从背景上轻轻抬起 */
+  text-shadow: 0 1px 1px rgba(255,255,255,.9);
+  transition: color .15s;
+}
+.news-group.g-latest .src-head .unread-toggle .ut-switch {
+  position: relative; width: 32px; height: 18px; border-radius: 999px;
+  background: #d7dbe4; transition: background .18s ease;
+}
+.news-group.g-latest .src-head .unread-toggle .ut-knob {
+  position: absolute; top: 2px; left: 2px;
+  width: 14px; height: 14px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px rgba(31,36,48,.25);
+  transition: transform .18s ease;
+}
+.news-group.g-latest .src-head .unread-toggle:hover .ut-switch { background: #c9cfdb; }
+.news-group.g-latest .src-head .unread-toggle:active .ut-knob { box-shadow: 0 1px 1px rgba(31,36,48,.2); }
+.news-group.g-latest .src-head .unread-toggle.on .ut-switch { background: #2e9e5b; }
+.news-group.g-latest .src-head .unread-toggle.on:hover .ut-switch { background: #278a4f; }
+.news-group.g-latest .src-head .unread-toggle.on .ut-knob { transform: translateX(14px); }
+/* 文字保持中性灰系：开启时仅微加深（比关闭态更清晰），不抢滑块的状态指示，避免彩色文字突兀 */
+.news-group.g-latest .src-head .unread-toggle.on .ut-label { color: #3d4350; }
+
 /* Snackbar 提示：底部居中，短暂显示后自动消失 */
 #snackbar {
   position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%) translateY(20px);
@@ -134,6 +184,22 @@ body { background: #f7f8fa; }
 #snackbar.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 .news-source li.empty { color: #b5bac4; cursor: default; justify-content: center; }
 .news-source li.empty:hover { background: none; }
+
+/* 「🔥 最新」栏今日分界（2026-11-23）：灰色细线 +「今日更新 N 条」，分隔「今天首次抓到的条目」
+   与更早内容。判定按条目在本机的首次入库时刻（不是文章发布日期），同一天内刷新位置不变，
+   跨 0 点后自然翻篇；线上方即今天更新的全部条目，方便知道看到哪里。
+   注意：li 基础样式带 cursor:pointer 与分隔线，这里全部覆盖，悬停不变色、不可点 */
+.news-group.g-latest .news-source li.day-sep {
+  display: flex; align-items: center; gap: 10px;
+  padding: 5px 16px 3px; border-bottom: none;
+  color: #b6bbc7; font-size: 11px; line-height: 14px; letter-spacing: .3px;
+  cursor: default; user-select: none;
+}
+.news-group.g-latest .news-source li.day-sep::before,
+.news-group.g-latest .news-source li.day-sep::after {
+  content: ''; flex: 1; height: 1px; background: #e3e6ee;
+}
+.news-group.g-latest .news-source li.day-sep:hover { background: none; }
 
 /* 底部：设置 + 数据来源 + 抓取说明 */
 .news-foot { max-width: 1050px; margin: 22px auto 0; }
@@ -155,15 +221,83 @@ body { background: #f7f8fa; }
   margin-bottom: 10px; display: flex; align-items: center; gap: 8px;
 }
 .settings-block .settings {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 18px;
+  /* 设置项一行按内容宽度排列（2026-10-29）：用 flex 而非 grid —— grid 的 auto 列会被
+     跨整行的 hint / 按钮行撑宽，导致设置项之间看起来远不止 gap；flex 只按内容定宽。
+     hint 与按钮行用 flex-basis:100% 强制换行，不影响前三个设置项的宽度 */
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 40px;
 }
+/* 设置项右侧控件组（步进器 + 单位等）整体跟在标签后面 */
+.settings-block .settings .setting-ctrl { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.settings-block .settings .settings-row { flex-basis: 100%; }
 .settings-block .settings label { font-size: 13px; color: #444; display: flex; align-items: center; gap: 8px; }
+.settings-block .settings .setting-item { font-size: 13px; color: #444; display: flex; align-items: center; gap: 8px; }
 .settings-block .settings input[type=number] { width: 56px; padding: 4px 6px; border: 1px solid #d8dbe3; border-radius: 6px; font-size: 13px; }
-.settings-block .settings .hint { font-size: 12px; color: #9aa0ad; }
+/* 「解读跳转」平台单选组（2026-11-17）：位于「解读设置」块顶部，与提示词输入区同组，
+   用分隔线隔开；单选项横排自动折行，外层浅底圆角方框成组（用户要求的 group 组织）；
+   选中色与滑块开关同绿 #2e9e5b */
+.settings-block .ai-radio-group {
+  flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px;
+  background: #f5f7ff; border: 1px solid #e3e8fb; border-radius: 8px; padding: 6px 12px;
+}
+.settings-block label.ai-radio { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: #444; cursor: pointer; }
+.settings-block label.ai-radio input[type=radio] { margin: 0; cursor: pointer; accent-color: #2e9e5b; }
+.settings-block label.ai-radio:hover { color: #222; }
+/* 分隔线：跳转平台区与提示词输入区之间 */
+.settings-block .prompt-divider { height: 1px; background: #e8ebf3; margin: 2px 0; }
 .settings-block .settings .live-stat { font-size: 12px; color: #0a8f3c; background: #e6f7ec; padding: 2px 8px; border-radius: 10px; margin-left: auto; }
 
+/* 圆角滑块开关（2026-10-29）：设置区复选框改为滑块控件，选中态用安卓风格的绿色。
+   结构：<label class="switch-row"><span class="switch"><input type="checkbox"><span class="switch-slider"></span></span><span>文案</span></label>
+   原生 input 保留（可聚焦、键盘操作、读屏语义不变），仅视觉隐藏；点击整行标签即可切换。
+   尺寸 40×24，选中绿色 #2e9e5b（与项目成功色一致），滑块位移 16px = 40 - 2*2 - 20 */
+.settings-block .settings label.switch-row { gap: 10px; }
+.switch { position: relative; display: inline-block; flex: none; width: 40px; height: 24px; cursor: pointer; }
+.switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.switch-slider {
+  position: absolute; inset: 0; border-radius: 999px; background: #d7dbe4;
+  transition: background .18s ease;
+}
+.switch-slider::before {
+  content: ''; position: absolute; top: 2px; left: 2px;
+  width: 20px; height: 20px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px rgba(31,36,48,.25);
+  transition: transform .18s ease;
+}
+.switch:hover input:not(:checked) + .switch-slider { background: #c9cfdb; }
+.switch input:checked + .switch-slider { background: #2e9e5b; }
+.switch:hover input:checked + .switch-slider { background: #278a4f; }
+.switch input:checked + .switch-slider::before { transform: translateX(16px); }
+.switch input:focus-visible + .switch-slider { box-shadow: 0 0 0 2px rgba(46,158,91,.35); }
+.switch input:disabled + .switch-slider { opacity: .55; cursor: not-allowed; }
+
+/* 每栏条数步进控件（2026-10-29）：圆角容器 + 左右 −/+ 按钮，隐藏浏览器原生 spinner */
+.stepper {
+  display: inline-flex; align-items: center; overflow: hidden;
+  border: 1px solid #d8dbe3; border-radius: 8px; background: #fff;
+  transition: border-color .15s, box-shadow .15s;
+}
+.stepper:focus-within { border-color: #4e6ef2; box-shadow: 0 0 0 2px rgba(78,110,242,.12); }
+.stepper .step-btn {
+  width: 26px; height: 26px; padding: 0; border: none; background: #f5f7ff; color: #4e6ef2;
+  font-size: 15px; line-height: 1; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: background .15s;
+}
+.stepper .step-btn:hover { background: #e8edff; }
+.stepper .step-btn:active { background: #dde5ff; }
+.settings-block .settings .stepper input[type=number] {
+  width: 44px; height: 26px; padding: 0; margin: 0; border: none; border-radius: 0;
+  border-left: 1px solid #eef0f6; border-right: 1px solid #eef0f6;
+  text-align: center; font-size: 13px; color: #333; background: #fff;
+  -moz-appearance: textfield; appearance: textfield;
+}
+.settings-block .settings .stepper input[type=number]:focus { outline: none; }
+.settings-block .settings .stepper input[type=number]::-webkit-inner-spin-button,
+.settings-block .settings .stepper input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
 /* 提示词块：分类标签 + 输入框，下方一个共享预览区 */
-.settings-block.prompt-section, .settings-block.note-section { background: #fbfcff; }
+/* 提示词块：分类标签 + 输入框，下方一个共享预览区
+   （块背景统一白色 —— 2026-11-17 用户指出四块白/浅蓝交错不统一，移除旧的 prompt/note 浅蓝底） */
 .settings-block .prompt-body { display: flex; flex-direction: column; gap: 8px; }
 .settings-block .prompt-row { display: flex; align-items: center; gap: 10px; }
 .settings-block .prompt-cat {
@@ -173,6 +307,7 @@ body { background: #f7f8fa; }
   background: #f0f2f7; color: #6b7280;   /* 统一浅灰底，弱化存在感 */
 }
 .settings-block .prompt-cat.fin { background: #eef1ff; color: #4e6ef2; border-color: #d8defc; }
+.settings-block .prompt-cat.yanbao { background: #f6eefb; color: #8e44ad; border-color: #e4d3f2; }
 .settings-block .prompt-cat.soil { background: #e9f6ee; color: #2e9e5b; border-color: #d3ebdd; }
 .settings-block .prompt-cat.huanbao { background: #e4f4f7; color: #17a2b8; border-color: #c5e8ee; }
 .settings-block .prompt-cat.urban { background: #fdf3e7; color: #d97706; border-color: #f8e3c8; }
@@ -209,15 +344,21 @@ body { background: #f7f8fa; }
 .news-foot td.lastsync { color: #9aa0ad; white-space: nowrap; width: 120px; }
 .news-foot td.url a { color: #4e6ef2; text-decoration: none; word-break: break-all; }
 .news-foot td.url a:hover { text-decoration: underline; }
-.news-foot td.ok { color: #0a8f3c; font-weight: 600; white-space: nowrap; width: 92px; }
-.news-foot td.no { color: #c0392b; font-weight: 600; white-space: nowrap; width: 92px; }
+.news-foot td.ok, .news-foot td.no, .news-foot td.fetch { white-space: nowrap; width: 92px; }
+/* 状态胶囊（2026-10-29）：状态文字加浅色圆角底，跨 13 个源扫读时更清晰 */
+.news-foot .st-pill { display: inline-block; padding: 1px 9px; border-radius: 10px; font-size: 12px; font-weight: 600; line-height: 1.6; }
+.news-foot .st-pill.ok { color: #0a8f3c; background: #e6f7ec; }
+.news-foot .st-pill.no { color: #c0392b; background: #fdf0ee; }
+.news-foot .st-pill.fetch { color: #4e6ef2; background: #eef1ff; }
 /* 抓取进行中：蓝色 + 呼吸闪烁，区别于终态的 ✓ 实时 / ✗ 用缓存 */
-.news-foot td.fetch { color: #4e6ef2; font-weight: 600; white-space: nowrap; width: 92px; animation: fetch-blink 1.2s ease-in-out infinite; }
+.news-foot td.fetch { animation: fetch-blink 1.2s ease-in-out infinite; }
 @keyframes fetch-blink { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 
 /* 响应式：窄屏单列 */
 @media (max-width: 900px) {
   .news-group .news-list { grid-template-columns: 1fr; }
+  .settings-block .settings { flex-direction: column; align-items: stretch; gap: 10px; }
+  .settings-block .settings .settings-row { flex-basis: auto; }
   .view-news { padding: 0 14px 24px; }
   .news-head { padding-top: 12px; }  /* 窄屏顶部留白同步并入头部 */
   .news-head, .news-group, .news-foot { max-width: 100%; }
@@ -225,11 +366,20 @@ body { background: #f7f8fa; }
 
 /* clear all cache button row */
 .settings-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
-/* 缓存占用统计（清除缓存按钮旁，2026-08-27 用户要求） */
-.settings-row .cache-size { font-size: 12px; color: #9aa0ad; }
+/* 「缓存与刷新」块（2026-11-17 独立成块，不混入基本设置）：存储占用信息在左、操作按钮在右 */
+.cache-section .settings-row { margin-top: 0; }
+.cache-section .cache-size { font-size: 12px; color: #9aa0ad; margin-right: auto; }
 .btn-clear-cache {
   font-size: 13px; color: #c0392b; background: #fdf0ee; border: 1px solid #f5c6bd;
   padding: 5px 12px; border-radius: 8px; cursor: pointer;
 }
 .btn-clear-cache:hover { background: #fbe3df; }
 .btn-clear-cache:active { transform: translateY(1px); }
+.btn-force-refresh {
+  font-size: 13px; color: #1e6ef2; background: #eef3fe; border: 1px solid #c3d7f8;
+  padding: 5px 12px; border-radius: 8px; cursor: pointer;
+}
+.btn-force-refresh:hover { background: #dde9fc; }
+.btn-force-refresh:active { transform: translateY(1px); }
+/* 「⏳ 抓取中」状态下方的代理名小灰字：实时显示当前正在尝试哪个代理 */
+.news-foot td.fetch .proxy-hint { display: block; font-size: 11px; font-weight: normal; color: #9aa0ad; line-height: 1.2; }

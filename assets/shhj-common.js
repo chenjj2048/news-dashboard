@@ -68,7 +68,12 @@
     if (!/[局部委厅署院办会组府司处站所中心号）)\s]$/.test(prefix)) return t;
     return t.slice(idx);
   }
+  // 「新」徽标阈值与主页设置共用：优先走 NewsRegistry.isRecent（读 kv news_new_days），
+  // 未加载 registry 时回退固定 3 天
   function isRecent(d) {
+    if (window.NewsRegistry && typeof window.NewsRegistry.isRecent === 'function') {
+      return window.NewsRegistry.isRecent(d);
+    }
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || '');
     if (!m) return false;
     const diff = (Date.now() - +new Date(+m[1], +m[2] - 1, +m[3])) / 86400000;

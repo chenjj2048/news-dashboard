@@ -21,28 +21,61 @@
         <div class="settings-block">
           <div class="block-head">⚙️ 基本设置</div>
           <div class="settings">
-            <label>每栏显示条数
-              <input type="number" id="maxInput" min="1" max="12" value="5">
-            </label>
-            <label>
-              <input type="checkbox" id="autoChk" checked>
-              每次加载自动联网获取最新
-            </label>
-            <span class="hint">经公共 CORS 代理实时抓取，无需运行任何服务</span>
-            <div class="settings-row">
-              <button type="button" id="clearCacheBtn" class="btn-clear-cache">🗑 清除全部缓存</button>
-              <span class="hint">清除后所有来源断开本地缓存，下次联网重新抓取</span>
-              <span class="cache-size" id="cacheSizeInfo" title="本地存储占用（估算）：IndexedDB 存新闻缓存与设置项"></span>
+            <!-- 条数控件不用 label 包裹：label 会把点击转发给第一个 labelable（−/+ 按钮），点文字会误减/误加 -->
+            <div class="setting-item" title="每个卡片最多显示几条（1~12），「🔥 最新」栏不受此限制">
+              <span>每栏显示条数</span>
+              <span class="stepper">
+                <button type="button" class="step-btn" id="maxMinus" aria-label="减少每栏显示条数">−</button>
+                <input type="number" id="maxInput" min="1" max="12" value="5" aria-label="每栏显示条数">
+                <button type="button" class="step-btn" id="maxPlus" aria-label="增加每栏显示条数">+</button>
+              </span>
             </div>
+            <div class="setting-item" title="日期在最近几个日历日内显示红色「新」标记（1~10 天）">
+              <span>「新」标记天数</span>
+              <span class="setting-ctrl">
+                <span class="stepper">
+                  <button type="button" class="step-btn" id="newDaysMinus" aria-label="减少「新」标记天数">−</button>
+                  <input type="number" id="newDaysInput" min="1" max="10" value="3" aria-label="「新」标记天数">
+                  <button type="button" class="step-btn" id="newDaysPlus" aria-label="增加「新」标记天数">+</button>
+                </span>
+                <span>天</span>
+              </span>
+            </div>
+            <label class="switch-row" title="开启后：在「🔥 最新」栏点「解读」的条目，最新栏以外的卡片中同一篇的标题也会变灰；关闭后：只有「🔥 最新」栏的已读条目标题显示灰色（点最新栏以外的卡片只打开原文，不标记已读）">
+              <span>已读条目显示灰色</span>
+              <span class="switch">
+                <input type="checkbox" id="readCardsChk" checked>
+                <span class="switch-slider" aria-hidden="true"></span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="settings-block cache-section">
+          <div class="block-head">🗄️ 缓存与刷新</div>
+          <div class="settings-row cache-row">
+            <span class="cache-size" id="cacheSizeInfo" title="本地存储占用（估算）：IndexedDB 存新闻缓存与设置项"></span>
+            <button type="button" id="forceRefreshBtn" class="btn-force-refresh" title="忽略刷新间隔，全部源立即重新联网抓取（不影响缓存与设置）">↻ 强制刷新</button>
+            <button type="button" id="clearCacheBtn" class="btn-clear-cache" title="清除新闻缓存、收藏星标、已读标记、翻页游标与用户设置（不可撤销）">🗑 清除全部数据</button>
           </div>
         </div>
 
         <div class="settings-block prompt-section">
-          <div class="block-head">💬 解读提示词（按来源分类，可自定义）</div>
+          <div class="block-head">💬 解读设置</div>
           <div class="prompt-body" id="promptBody">
+            <!-- 解读跳转平台：与提示词同属「解读」功能，聚为一组（浅底方框），下方分隔线隔开 -->
+            <div class="prompt-row ai-row">
+              <label class="prompt-cat ai-cat" title="点「解读」后跳转的平台；再点一次已选中的平台可直接打开其首页">🚀 跳转平台</label>
+              <span class="ai-radio-group" id="aiTargetGroup"><!-- 单选项由 JS 按注册表渲染 --></span>
+            </div>
+            <div class="prompt-divider" role="separator"></div>
             <div class="prompt-row">
               <label class="prompt-cat fin">📊 经济金融</label>
               <input type="text" id="promptFin" placeholder="选填：补充解读要求" data-cat="fin">
+            </div>
+            <div class="prompt-row">
+              <label class="prompt-cat yanbao">📈 券商研报</label>
+              <input type="text" id="promptYanbao" placeholder="选填：补充解读要求" data-cat="yanbao">
             </div>
             <div class="prompt-row">
               <label class="prompt-cat soil">🌱 土壤环保</label>
@@ -60,7 +93,7 @@
               <span class="prev-label">预览：</span>
               <span class="prev-text" id="previewText">聚焦上方任一输入框，此处实时显示拼接结果</span>
             </div>
-            <div class="prompt-hint">拼接格式：{url}，标题：{示例新闻标题}，解读下内容。{提示词} —— 聚焦对应输入框实时预览，点击预览可复制。</div>
+            <div class="prompt-hint">拼接格式：{url}，标题：{标题}，解读下内容。{提示词}</div>
           </div>
         </div>
 
@@ -70,9 +103,9 @@
         </div>
       </div>
 
-      <div class="sec-title">📋 数据来源（点击名称跳转原始页面 · 本次实时抓取状态）</div>
+      <div class="sec-title">📋 数据来源（点击任意行打开原始页面）</div>
       <table>
-        <thead><tr><th>#</th><th>数据源</th><th>原始来源 URL</th><th>本次抓取</th><th>上次成功获取</th></tr></thead>
+        <thead><tr><th>#</th><th>数据源</th><th>原始来源 URL</th><th>本次抓取状态</th><th>上次成功联网</th></tr></thead>
         <tbody id="srcTableBody"></tbody>
       </table>
     </div>
@@ -85,6 +118,7 @@
   <script src="sources/registry.js"></script>
   <script src="sources/nifd.js"></script>
   <script src="sources/pbc.js"></script>
+  <script src="sources/csrc.js"></script>
   <script src="sources/stats.js"></script>
   <script src="sources/mof.js"></script>
   <script src="sources/soil.js"></script>
@@ -93,6 +127,7 @@
   <script src="sources/pudongghj.js"></script>
 <script src="sources/shhj.js"></script>
   <script src="sources/shuiwu.js"></script>
+  <script src="sources/yzyz.js"></script>
   <script src="assets/star-store.js"></script>
   <script src="assets/shhj-common.js"></script>
 
@@ -115,50 +150,60 @@
     // 键名沿用旧名，读取走 Registry.getKV（initStorage 后为同步内存读），写入异步落盘
     const STORAGE_KEY = {
       maxPerSource: 'news_max',   // 每栏显示条数
-      autoOnline:   'news_auto',  // 是否每次加载自动联网
-      prompts:      'news_prompts'  // 解读提示词（按分类，JSON 格式）
+      newBadgeDays: 'news_new_days',  // 「新」徽标判定天数（1~60，默认 3；registry.isRecent 也读此键）
+      readMarks:    'news_read',  // 「最新」栏已读标记：{ v:1, t:{ [文章链接|'t:标题']: 时间戳 } }
+      readInCards:  'news_read_cards',  // 最新栏以外的卡片是否跟随显示已读灰态（1=显示，0=不显示；最新栏不受影响）
+      latestUnreadOnly: 'news_latest_unread_only'  // 「🔥 最新」栏「只看未读」开关（1=仅显示未读条目，默认 0=显示全部）
+      // prompts 已迁 registry.js（PROMPTS_KEY 'news_prompts'，Registry.loadPrompts/savePrompts）
     };
+    // 已读记录上限（2026-10-20）：URL 较长，800 条约 200KB；超出按时间删最旧，
+    // 避免长期使用后 kv 记录无限膨胀（「最新」栏只展示近 30 天，800 条足够覆盖）。
+    const READ_MAX = 800;
+    // 沪环动态位「收藏位」的轮换节奏（2026-10-20）：1 小时换下一个收藏分类 ——
+    // 同一小时内保持稳定（不会刷一次变一次），跨整点自动轮到下一个，多标签页结果一致，
+    // 也不需要额外存游标。收藏 3 个 → 3 小时一轮；收藏 8 个 → 8 小时一轮。
+    const SHHJ_DYN_TURN_MS = 3600000;
 
     // ============ 解读提示词（按分类，用户可自定义） ============
-    // kv 存 JSON：{ fin: "...", soil: "...", huanbao: "...", urban: "..." }
-    // 空字符串或无此键 → 回退默认提示词
-    // 2026-08-27 用户要求：经济金融默认提示词写死为硬编码，清除缓存后同样恢复此默认
-    const DEFAULT_PROMPTS = {
-      fin:   '注意，你是个关注财经金融新闻的投资者，解读中要给结论或投资建议，结论建议简洁但要有重点。',
-      soil:  '',
-      huanbao: '',
-      urban: ''
-    };
-    function loadPrompts() {
-      // 2026-08-27 修复：仅「非空」的自定义提示词覆盖默认（如经济金融的硬编码默认）。
-      // 旧数据里 fin 为空字符串或历史残留空值 → 一律回退硬编码默认，避免默认提示词显示不出来
-      let saved = {};
-      try { saved = Registry.getKV(STORAGE_KEY.prompts, null) || {}; } catch (e) { saved = {}; }
-      const merged = Object.assign({}, DEFAULT_PROMPTS);
-      for (const k of Object.keys(DEFAULT_PROMPTS)) {
-        if (typeof saved[k] === 'string' && saved[k].trim()) merged[k] = saved[k];
-      }
-      return merged;
-    }
-    function savePrompts(prompts) {
-      Registry.setKV(STORAGE_KEY.prompts, prompts);
-    }
+    // 2026-10-03 迁至 registry.js（DEFAULT_PROMPTS / loadPrompts / savePrompts）：
+    // 主页与 yzyz_all 等独立页共用同一份定义与 kv 存储，避免两处文案漂移。
+    // kv 键 'news_prompts'：{ fin, yanbao, soil, huanbao, urban }，空值回退硬编码默认。
 
     // ============ 用户设置（持久化到 IndexedDB kv，启动时载入） ============
     // 初值为默认值；await initStorage() 后由 loadSettings() 覆盖为已存值（见 loadNews）
     let MAX_PER_SOURCE = 5;      // 每栏显示条数（1~12）
-    let AUTO_ONLINE    = true;   // 是否每次加载自动联网
+    let NEW_BADGE_DAYS = 3;      // 「新」标记天数（1~10；registry.isRecent 读同名 kv，写入后立即生效）
+    // 最新栏以外的卡片是否跟随显示已读灰态（2026-10-29，设置区可切换）：
+    // 最新栏始终按已读灰化，不受此开关影响；关闭后最新栏以外的卡片保持原色，但点「解读」仍会正常标记已读
+    let READ_IN_CARDS  = true;
+    // 「🔥 最新」栏「只看未读」开关（2026-11-09）：开启后最新栏仅显示未点过「解读」的条目。
+    // 开关位于最新卡片头部右侧（文字胶囊，默认关闭）；过滤在 getMerged 组装 latest 时做
+    // （先滤已读再截条数，未读的老条目顶上来）；点「解读」标记已读后即时重建最新栏，被读条目随即移出
+    let LATEST_UNREAD_ONLY = false;
     function loadSettings() {
       MAX_PER_SOURCE = clampInt(Registry.getKV(STORAGE_KEY.maxPerSource, 5), 5, 1, 12);
-      AUTO_ONLINE    = Registry.getKV(STORAGE_KEY.autoOnline, 1) !== 0;
+      NEW_BADGE_DAYS = clampInt(Registry.getKV(STORAGE_KEY.newBadgeDays, 3), 3, 1, 10);
+      READ_IN_CARDS  = Registry.getKV(STORAGE_KEY.readInCards, 1) !== 0;
+      LATEST_UNREAD_ONLY = Registry.getKV(STORAGE_KEY.latestUnreadOnly, 0) === 1;
     }
     // 把内存中的设置同步回界面（输入框/复选框/提示词）
     function syncSettingsUI() {
       const maxEl = document.getElementById('maxInput');
-      const autoEl = document.getElementById('autoChk');
+      const newDaysEl = document.getElementById('newDaysInput');
+      const readCardsEl = document.getElementById('readCardsChk');
       if (maxEl) maxEl.value = MAX_PER_SOURCE;
-      if (autoEl) autoEl.checked = AUTO_ONLINE;
-      const prompts = loadPrompts();
+      if (newDaysEl) newDaysEl.value = NEW_BADGE_DAYS;
+      if (readCardsEl) readCardsEl.checked = READ_IN_CARDS;
+      // 解读跳转单选组：选项由 registry.js 的 AI_TARGETS 注册表渲染（新增平台自动出现，无需改 HTML）；
+      // 悬停显示平台地址（2026-11-17 用户要求：提示里加 url），不含内部实现信息
+      const aiGroup = document.getElementById('aiTargetGroup');
+      if (aiGroup) {
+        const cur = Registry.loadAITarget().id;
+        aiGroup.innerHTML = Registry.AI_TARGETS
+          .map(t => '<label class="ai-radio" title="' + escapeHtml(t.url) + '"><input type="radio" name="aiTarget" value="' + escapeHtml(t.id) + '"' +
+            (t.id === cur ? ' checked' : '') + '><span>' + escapeHtml(t.name) + '</span></label>').join('');
+      }
+      const prompts = Registry.loadPrompts();
       for (const el of document.querySelectorAll('#promptBody input[data-cat]')) {
         el.value = prompts[el.getAttribute('data-cat')] || '';
       }
@@ -178,6 +223,44 @@
       return Math.max(min, Math.min(max, n));
     }
 
+    // ============ 「最新」栏已读标记（2026-10-20） ============
+    // 口径（用户确认）：只有点「解读」才算已读，点条目打开原文不算；已读不可撤销，但可再次解读。
+    // 2026-10-29：已读态同步显示到最新栏以外的卡片（同一篇按 data-key 匹配），但标记只由
+    //   「最新」栏的「解读」按钮产生；点最新栏以外的卡片条目只是打开原文，不会触发已读。
+    // 存储：IndexedDB kv 表（键 news_read）= { v:1, t:{ key: 时间戳 } }，key 为文章链接；
+    //   无真实链接的条目退化为 't:标题' —— 避免拿源首页地址当键，把同源多条误标成同一条。
+    // 写入：立即 setKV（先更新内存镜像可同步读，再异步落盘）。单次约 200KB、点击频率低，
+    //   不做合并写入 —— 避免「点完立刻关页面」丢掉最近一条。
+    // 读取：每次渲染现读镜像（同步），这样「清除全部数据」清空 kv 后，已读态自然消失，无需额外重置。
+    function readMap() {
+      const o = Registry.getKV(STORAGE_KEY.readMarks, null);
+      return (o && o.v === 1 && o.t && typeof o.t === 'object') ? Object.assign({}, o.t) : {};
+    }
+    function readSetOf() { return new Set(Object.keys(readMap())); }
+    function markRead(key) {
+      if (!key) return;
+      const map = readMap();
+      if (map[key]) return;                       // 已记过：不重复写盘
+      map[key] = Date.now();
+      const keys = Object.keys(map);
+      if (keys.length > READ_MAX) {               // 超上限：按时间删最旧
+        keys.sort((a, b) => map[a] - map[b]);
+        for (const k of keys.slice(0, keys.length - READ_MAX)) delete map[k];
+      }
+      Registry.setKV(STORAGE_KEY.readMarks, { v: 1, t: map });
+    }
+    // 设置区开关切换时，就地刷新最新栏以外卡片的已读灰态（不重建卡片，避免跑马灯/滚动位置重置）。
+    // 最新栏始终保留已读灰化，只处理 data-src-id 非 latest 的卡片。
+    function applyReadInCards() {
+      const readSet = readSetOf();
+      for (const card of document.querySelectorAll('.news-source[data-src-id]')) {
+        if (card.getAttribute('data-src-id') === 'latest') continue;
+        for (const li of card.querySelectorAll('li[data-key]')) {
+          const key = li.getAttribute('data-key');
+          li.classList.toggle('read', !!READ_IN_CARDS && !!(key && readSet.has(key)));
+        }
+      }
+    }
     // ============ 视图数据组装：实时 > 缓存 > 空；按 GROUPS×SOURCES 顺序 ============
     // 职责：只"组装"渲染所需的扁平结构，不负责抓取（抓取在 loadNews 的 fetchItems）
     // virtual 父源不产生卡片（其派生块源各自成卡）；父源参与抓取调度与底部表格，数据经块源进入最新栏
@@ -207,11 +290,24 @@
             if (cached && cached.items.length) items = cached.items;          // 有缓存用缓存
             if (liveItems[source.id] && liveItems[source.id].length) items = liveItems[source.id]; // 本次实时优先
           }
-          viewData.push({ id: source.id, name: source.name, url: source.url, items, group: source.group, parent: source.parent || null });
+          viewData.push({ id: source.id, name: source.name, url: source.url, items, group: source.group, parent: source.parent || null, moreLink: source.moreLink || null, pinned: !!source.pinned });
         }
       }
 
       // 2) 「🔥 最新」栏：跨所有源合并、按标题去重、按日期倒序，收近 LATEST_WINDOW_DAYS 天内的条目
+      // 今日分界（2026-11-23）：按条目「本地首见时刻」判定 —— 今天 0 点之后才入库的算「今天更新」，
+      // 其余算「以前的东西」。首见时刻由 registry 在条目首次入库时登记一次、之后不再变，
+      // 所以同一天内反复刷新（含强制刷新）分界线位置恒定，只有跨过 0 点才自然翻篇。
+      // 不用文章发布日期判断：用户口径是「今天以前没更新过的条目」，与文章哪天发布无关。
+      const seenMap = Registry.seenMap();
+      const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+      const todayStart = t0.getTime();
+      const isNewToday = it => {
+        const ts = seenMap[Registry.itemKeyOf(it)] || 0;
+        if (ts) return ts >= todayStart;
+        // 无首见记录（新增源、索引被清理等）：退化为源站日期兜底，只有源站日期也在今天及以后才算今日新增
+        return parseDate(Registry.freshDateOf(it)) >= todayStart;
+      };
       const latestPool = [];
       const seenTitles = new Set();
       for (const source of viewData) {
@@ -219,28 +315,42 @@
           const titleKey = (item.title || '').trim();
           if (!titleKey || seenTitles.has(titleKey)) continue;   // 空标题或重复标题跳过
           seenTitles.add(titleKey);
-          latestPool.push({ title: item.title, url: item.url || source.url, date: item.date || '', srcName: source.name, srcGroup: source.group, srcId: source.id });
+          // key：已读标记的定位键（2026-10-20）—— 真实文章链接优先；无链接时用标题。
+          // 注意不能直接用 item.url || source.url：无链接的条目会退化成源首页地址，
+          // 拿它当键会把同源多条无链接条目误标成同一条。
+          const realUrl = item.url || '';
+          latestPool.push({ title: item.title, url: realUrl || source.url, key: realUrl || ('t:' + titleKey), date: item.date || '', firstSeen: item.firstSeen || '', srcName: source.name, srcGroup: source.group, srcId: source.id, isToday: isNewToday(item) });
         }
       }
-      latestPool.sort((a, b) => (parseDate(b.date) - parseDate(a.date)));  // 日期倒序
+      // 排序：今日新增整段置顶（分界线才是一条干净的分界），段内仍按日期倒序。
+      // 若只按日期排，「今天首次出现但文章日期很旧」的条目（如官方置顶的旧稿）会落到线下方，
+      // 被误当成「以前的东西」；整段置顶后，线上方永远是今天更新的全部条目。
+      latestPool.sort((a, b) => ((b.isToday ? 1 : 0) - (a.isToday ? 1 : 0)) || (parseDate(b.date) - parseDate(a.date)));
 
       // 近 N 天窗口过滤：无日期的剔除；若过滤后一条不剩，则回退用全部（避免空栏）
       const latestWindowMs = Registry.WINDOW.LATEST_WINDOW_DAYS * 86400000;
       const nowTs = Date.now();
       const withinWindow = latestPool.filter(item => {
-        const t = parseDate(item.date);
+        const t = parseDate(Registry.freshDateOf(item));   // 收录口径（firstSeen 优先）：刚出现的内容即「最新」
         if (!t) return false;
         return t >= nowTs - latestWindowMs && t <= nowTs + 86400000;   // 容忍 1 天时差
       });
       const finalPool = withinWindow.length ? withinWindow : latestPool;
 
+      // 「只看未读」开启时先滤掉已读条目再截条数（2026-11-09）：已读的让位，未读的顶上来，
+      // 保证开启后看到的始终是「还没读过的」；关闭时不过滤，行为与原来一致
+      let poolForLatest = finalPool;
+      if (LATEST_UNREAD_ONLY) {
+        const rs = readSetOf();
+        poolForLatest = finalPool.filter(it => !(it.key && rs.has(it.key)));
+      }
       // 3) 把「最新」栏作为第一组插到最前
       //    注：标题去前缀不回写 item.title——li 的 title 属性与 DeepSeek 复制都用原文，
       //    只在渲染展示文本时按条目的来源分组（srcGroup）清理（见 buildCardHTML）。
       viewData.unshift({
         id: 'latest', name: '🔥 最新', url: '',
-        items: finalPool.slice(0, Registry.WINDOW.LATEST_MAX_ITEMS).map(item => ({
-          title: item.title, url: item.url, date: item.date, srcName: item.srcName, srcGroup: item.srcGroup, srcId: item.srcId
+        items: poolForLatest.slice(0, Registry.WINDOW.LATEST_MAX_ITEMS).map(item => ({
+          title: item.title, url: item.url, key: item.key, date: item.date, firstSeen: item.firstSeen || '', srcName: item.srcName, srcGroup: item.srcGroup, srcId: item.srcId, isToday: !!item.isToday
         })),
         group: 'latest'
       });
@@ -297,30 +407,62 @@
       const items = source.id === 'latest'
         ? (source.items || [])                                  // 「最新」栏显示全部（跑马灯内部滚动）
         : (source.items || []).slice(0, MAX_PER_SOURCE);        // 其余源按用户设置条数截断
-      const rows = items.length ? items.map(item => {
+      // 已读集合：所有卡片统一读一次镜像 —— 「最新」栏标记的已读态要同步到最新栏以外的卡片
+      // （同一条目 data-key 相同即同一篇），逐条 O(1) 判定
+      const readSet = readSetOf();
+      // 解读跳转平台名（设置区「解读跳转」所选，默认 DeepSeek）：按钮悬停提示显示"用什么解读"
+      const aiName = Registry.loadAITarget().name;
+      const rowArr = items.map(item => {
         const url = item.url || source.url;
-        const badge = Registry.isRecent(item.date) ? '<span class="badge">新</span>' : '';
+        // key 与「最新」栏同口径（见 getMerged 的 latestPool）：真实链接优先，无链接回退标题。
+        // 不能用 source.url 兜底 —— 否则同源多条无链接条目会共用源首页地址、被误标成同一条
+        const itemKey = item.key || item.url || ('t:' + String(item.title || '').trim());
+        // 最新栏始终显示已读灰态；最新栏以外的卡片受设置开关 READ_IN_CARDS 控制
+        const showRead = source.id === 'latest' || READ_IN_CARDS;
+        const isRead = !!(showRead && readSet && itemKey && readSet.has(itemKey));
+        const badge = Registry.isRecent(Registry.freshDateOf(item)) ? '<span class="badge">新</span>' : '';
         const srcTag = item.srcName ? '<span class="src-tag">' + escapeHtml(item.srcName) + '</span>' : '';
         const urlAttr = url ? ' data-url="' + escapeHtml(url) + '"' : '';
         // 每条 item 右侧带「解读」按钮：仅最新栏显示
         // 复制内容：链接 + 标题 + 该来源分类对应的自定义提示词（或默认「解读下内容」）
+        // 已读态（2026-10-20）：按钮变「✓ 已读」灰底，仍可再点（再次解读）
+        // 悬停提示（2026-11-17 用户要求）：显示平台名，如「DeepSeek 解读」；已读态「已读 · DeepSeek 解读」
         const srcGroup = item.srcGroup || '';
         const dsBtn = source.id === 'latest'
-          ? '<span class="deepseek-btn" data-deepseek="1" data-cat="' + srcGroup + '" title="复制链接并跳转 DeepSeek 解读">解读</span>' : '';
-        return '<li' + urlAttr + ' title="' + escapeHtml(item.title) + '" data-cat="' + srcGroup + '">' +
+          ? '<span class="deepseek-btn' + (isRead ? ' read' : '') + '" data-deepseek="1" data-cat="' + srcGroup + '" title="' +
+            (isRead ? '已读 · ' + escapeHtml(aiName) + ' 解读' : escapeHtml(aiName) + ' 解读') + '">' +
+            (isRead ? '✓ 已读' : '解读') + '</span>' : '';
+        return '<li class="' + (isRead ? 'read' : '') + '"' + urlAttr + ' data-key="' + escapeHtml(itemKey) + '" title="' + escapeHtml(item.title) + '" data-cat="' + srcGroup + '">' +
             '<span class="date">' + (item.date || '') + '</span>' +
             '<span class="tt">' + escapeHtml(cleanTitle(item.title, item.srcGroup || source.group, source.id === 'latest' ? (item.srcId || '') : source.id)) + '</span>' + badge + srcTag + dsBtn +
           '</li>';
-      }).join('') : '<li class="empty">（暂无 / 抓取失败）</li>';
+      });
+      // 今日分界（2026-11-23）：「🔥 最新」栏里把「今天更新的」和「以前的东西」用一条灰色分隔线隔开。
+      // 只有两类都存在时才画（全是今天更新或全是旧内容时不画，避免没有意义的分界）；
+      // 位置取第一条非今日条目 —— 排序已把今日整段置顶，所以线以上就是今天更新的全部条目，
+      // 线本身也标出今天的条数，方便一眼知道「今天看到这里」。
+      if (source.id === 'latest' && rowArr.length) {
+        const firstOld = items.findIndex(it => !it.isToday);
+        if (firstOld > 0) rowArr.splice(firstOld, 0, '<li class="day-sep" aria-hidden="true">今日更新 ' + firstOld + ' 条</li>');
+      }
+      const rows = rowArr.length ? rowArr.join('') : '<li class="empty">' + (source.id === 'latest' && LATEST_UNREAD_ONLY ? '（没有未读条目）' : '（暂无 / 抓取失败）') + '</li>';
       // 块派生源（沪环土/沪环规…）：头部点击跳转页面 A（shhj_all.html?tag=文号），不看原始站
       // 普通源：头部点击跳转原始页面
       const isShhjBlock = !!source.parent;
       const headUrlAttr = isShhjBlock
         ? ' data-more-tag="' + escapeHtml(source.name) + '" title="查看全部 ' + escapeHtml(source.name) + ' 公文（新页面）"'
         : (source.url ? ' data-url="' + escapeHtml(source.url) + '" title="打开：' + escapeHtml(source.url) + '"' : '');
+      // 「🔥 最新」卡片头部右侧「只看未读」开关（2026-11-09）：安卓风格小滑块（与设置区
+      // 开关同风格，缩小为 32×18 适配头部高度）+ 文字，点击整块切换；开启后最新栏仅显示未读条目。
+      // name 占满剩余宽度（flex:1），开关自然被推到头部右上角
+      const unreadToggleHTML = source.id === 'latest'
+        ? '<span class="unread-toggle' + (LATEST_UNREAD_ONLY ? ' on' : '') + '" data-unread-toggle="1" title="' +
+          (LATEST_UNREAD_ONLY ? '已开启：最新栏仅显示未读条目，点击关闭' : '开启后最新栏仅显示未点过「解读」的条目') +
+          '"><span class="ut-label">只看未读</span><span class="ut-switch"><span class="ut-knob"></span></span></span>'
+        : '';
       return '<div class="news-source" data-src-id="' + escapeHtml(source.id) + '">' +
         '<div class="src-head"' + headUrlAttr + '>' +
-          '<span class="name">' + escapeHtml(source.name) + '</span>' +
+          '<span class="name">' + escapeHtml(source.name) + '</span>' + unreadToggleHTML +
         '</div>' +
         (source.id === 'latest'
           ? '<ul><div class="m-track">' + rows + '</div></ul>'   // 跑马灯：内层轨道容器，JS 移动它实现滚动
@@ -348,44 +490,68 @@
         // 组内所有源（含块派生源）均作为独立卡片平铺到 2 列网格，不做嵌套容器；
         // 注册顺序即显示顺序（块源按父源 blocks 声明序）。「N 源」按真实数据源口径计
         // （块源不计：父源一次抓取拆 N 块卡片，数据源口径仍是 1 个）
-        // 「上海市生态环境局」组：块卡片最多 6 张（沪环土/沪环规…），超出部分不再平铺，
+        // 「上海市生态环境局」组：块卡片共 6 张 = 固定 4 张 + 动态 2 张，超出部分不再平铺，
         // 组底部追加一条水平 banner「查看更多」→ 跳转 shhj_all.html（全部公文页，按文号分类）
         const isShhjGroup = group.id === 'huanbao';
-        // 沪环组卡片排序（2026-08-27 用户要求，与页面 A 收藏板块自动匹配）：
-        //  1.「沪环土」恒为第 1 张
-        //  2. 已收藏的分类（整体优先 —— 收藏 ≤5 个时全部展示；内部按「近 3 天有新条目 > 收藏顺序」排，
-        //     仅当收藏超过 5 个时，无新条目的收藏才会被挤出）
-        //  3. 未收藏但近 3 天有新条目的分类
-        //  4. 其余（保持注册顺序）
+        // 沪环组卡片构成（2026-10-20 二次调整，按用户要求）：
+        //  固定位 4 张：def.blocks 里 pinned:true 的块（沪环土/规/评/水）恒占前排；
+        //    内部顺序 =「沪环土」恒第 1 → 已收藏的在前（按收藏顺序）→ 其余按注册顺序。
+        //  动态位 2 张 = 1 张「最新位」+ 1 张「收藏位」：
+        //    最新位：未固定块里「最新一条日期」最大的那一块 —— 不再比条目数（条数多 ≠ 更重要）；
+        //    收藏位：已收藏的未固定块，排除已被最新位占用的，按小时轮换 ——
+        //            收藏多个时可轮流出现，不会永远只显示收藏顺序第一个；
+        //            没有收藏候选（没收藏 / 收藏的都在固定位 / 唯一收藏已占最新位）时，
+        //            这个名额自动让给日期第 2 新的块，保证两张都有内容。
+        //  大气/气候即使被收藏也不进固定位（它们没有 pinned），只能参与动态位。
+        //  若固定块不足 4 个（配置被精简），空出的名额自动让给动态位，总数仍为 6。
         let groupCards = groupSources;
         if (isShhjGroup) {
           const starOrder = window.NewsStars ? window.NewsStars.ordered() : [];
-          const hasFresh = src => (src.items || []).some(it => Registry.isRecent(it.date));
-          const cardRank = src => {
-            const name = (src.name || '').trim();
-            if (name === '沪环土') return 0;
-            if (starOrder.indexOf(name) >= 0) return 1;   // 收藏分类整体优先级最高（沪环土之后）
-            if (hasFresh(src)) return 2;
-            return 3;
+          // 未收藏统一返回 999：sort 稳定，未收藏之间保持注册顺序
+          const starRank = name => {
+            const i = starOrder.indexOf((name || '').trim());
+            return i < 0 ? 999 : i;
           };
-          groupCards = groupSources.slice().sort((a, b) => {
-            const ra = cardRank(a), rb = cardRank(b);
-            if (ra !== rb) return ra - rb;
-            if (ra === 1) {   // 收藏内部：有新条目的在前，再按收藏顺序（与页面 A 标签条一致）
-              const fa = hasFresh(a) ? 0 : 1, fb = hasFresh(b) ? 0 : 1;
-              if (fa !== fb) return fa - fb;
-              const ia = starOrder.indexOf((a.name || '').trim());
-              const ib = starOrder.indexOf((b.name || '').trim());
-              return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
-            }
-            return 0;   // 其余保持注册顺序（sort 稳定）
-          }).slice(0, 6);
+          const isStarred = src => starOrder.indexOf((src.name || '').trim()) >= 0;
+          // 每块「最新一条」的日期（无条目返回 ''，降序排序时排最后）
+          const newestOf = src => (src.items || []).reduce((m, it) => {
+            const d = Registry.freshDateOf(it) || '';
+            return d > m ? d : m;
+          }, '');
+          const SHHJ_TOTAL = 6, SHHJ_PINNED = 4;
+          const fixed = groupSources.filter(s => s.pinned).slice().sort((a, b) => {
+            const an = (a.name || '').trim(), bn = (b.name || '').trim();
+            if (an === '沪环土') return -1;   // 沪环土恒为第 1 张
+            if (bn === '沪环土') return 1;
+            return starRank(an) - starRank(bn);
+          }).slice(0, SHHJ_PINNED);
+          // 动态候选：未固定的块，按最新日期倒序（同日期保持注册顺序）
+          const byNewest = groupSources.filter(s => !s.pinned).slice()
+            .sort((a, b) => newestOf(b).localeCompare(newestOf(a)));
+          // ① 最新位：日期最新的那一块
+          const latestPick = byNewest[0] || null;
+          // ② 收藏位：收藏的未固定块（排除最新位），按收藏面板的顺序轮换 —— 顺序稳定、可预期
+          const starPool = groupSources.filter(s => !s.pinned && s !== latestPick && isStarred(s))
+            .sort((a, b) => starRank(a.name) - starRank(b.name));
+          let starPick = null;
+          if (starPool.length) {
+            const turn = Math.floor((Date.now() + 8 * 3600e3) / SHHJ_DYN_TURN_MS);
+            starPick = starPool[turn % starPool.length];
+          }
+          const dynamic = [latestPick, starPick].filter(Boolean);
+          // ③ 补齐：没有收藏候选、或动态候选本身不足时，按日期顺序补到名额上限
+          const dynQuota = Math.max(0, SHHJ_TOTAL - fixed.length);
+          for (const s of byNewest) {
+            if (dynamic.length >= dynQuota) break;
+            if (dynamic.indexOf(s) < 0) dynamic.push(s);
+          }
+          groupCards = fixed.concat(dynamic.slice(0, dynQuota));
         }
         const cards = groupCards.map(source => buildCardHTML(source)).join('');
         const realSourceCount = FETCHABLE.filter(s => s.group === group.id).length;
-        const cntText = group.id === 'latest'
-          ? ((groupSources[0] && groupSources[0].items ? groupSources[0].items.length : 0) + ' 条')
-          : (realSourceCount + ' 源');
+        // 「🔥 最新」栏不再显示「未读 N」（2026-11-23 用户要求：这类计数没有实际用处），
+        // 组标题只留名称；其余分组保留「N 源」，反映该分组下参与抓取的数据源数量
+        const cntText = realSourceCount + ' 源';
         let banner = '';
         if (isShhjGroup) {
           // 统计口径与页面 A（shhj_all.html）完全一致：直接用父缓存条目，按文号前缀（docPrefix）分组。
@@ -406,19 +572,39 @@
             '查看更多<small>（共 ' + totalShhj + ' 条，' + catKeys.length + ' 个分类' + starText + '）</small>' +
             '<span class="more-arrow">»</span></a>';
         }
+        // 通用组底横幅：组内源声明 def.moreLink 时（如一瑜中的 → yzyz_all.html），
+        // 显示与 shhj「查看更多」同层级的组底横幅 —— 独立元素不嵌在卡片内
+        if (!banner) {
+          const withMore = groupSources.find(s => s.moreLink);
+          if (withMore) {
+            banner = '<a class="more-banner" href="' + escapeHtml(withMore.moreLink.url) + '" target="_blank" rel="noopener" title="查看全部内容（按系列分类，新页面打开）">' +
+              escapeHtml(withMore.moreLink.label || '查看更多') + '<small>（共 ' + (withMore.items || []).length + ' 条）</small>' +
+              '<span class="more-arrow">»</span></a>';
+          }
+        }
         return '<div class="news-group ' + group.cls + '">' +
-          '<div class="group-title">' + group.name + '<span class="cnt">' + cntText + '</span></div>' +
+          '<div class="group-title">' + group.name +
+            (group.id === 'latest' ? '' : '<span class="cnt">' + cntText + '</span>') +
+          '</div>' +
           '<div class="news-list">' + cards + '</div>' + banner +
         '</div>';
       }).join('');
       requestAnimationFrame(() => startMarquee());   // 等 DOM 就绪后再启动跑马灯
     }
 
+    // 代理切换时刷新底部表格：让「⏳ 抓取中」tooltip 实时显示当前正在用哪个代理
+    //（切换频率低：每源最多 6 次，重绘开销可忽略）
+    Registry.setOnProxyChange(() => {
+      renderSourceTable();
+      if (progressTotal) showFetching(true, progressDone, progressTotal);   // 头部「抓取中」同步显示当前代理
+    });
+
     // ============ 渲染：底部「数据来源」表格 ============
     // 只列真实数据源：普通源各 1 行；virtual 父源也只 1 行（聚合其 N 个块），
     // 块派生源不占行 —— 同 URL 同一次抓取，仅呈现层按文号拆分，数据源口径仍是 1 个
-    // 「本次抓取」四态：⏳ 抓取中 / ✓ 实时（本次真联网抓到）/ ✓ 缓存（间隔内复用，未联网）/
-    // ⚠ 存缓存失败（抓到了但写不进存储 → 下次必重抓）/ ✗ 用缓存（联网失败回退）
+    // 「本次抓取状态」六态：⏳ 抓取中 / ✓ 实时（本次真联网抓到）/ ✓ 缓存（间隔内复用，未联网）/
+    // ✓ 实时·无更新（抓到但解析为空）/ ⚠ 缓存写入失败（抓到但写不进存储 → 下次必重抓）/
+    // ✗ 用缓存（联网失败，沿用上次成功抓取的缓存）
     function renderSourceTable() {
       const tableBody = document.getElementById('srcTableBody');
       const writeErrors = Registry.getDiag().writeErrors;
@@ -429,24 +615,34 @@
         const isLive = liveFlags[source.id] === true;
         const isFreshCache = !isLive && liveItems[source.id] && liveItems[source.id].length > 0;
         const meta = liveMeta[source.id] || {};
-        const backoffLeft = Registry.backoffRemaining(source.id);   // 失败退避剩余（0 = 不在退避期）
         let statusCell;
         if (fetchingIds.has(source.id)) {
-          statusCell = '<td class="fetch">⏳ 抓取中</td>';
+          // 状态下方小灰字实时显示当前正在尝试的代理（registry 切换代理时上报并触发本表重绘）：
+          // 当前仅剩本地代理（127.0.0.1:8999）一条联网路径，失败本源本轮不再重试、回退缓存。
+          // 鼠标悬停 title 显示完整说明
+          const ap = Registry.getActiveProxy(source.id);
+          const apText = ap ? (ap === 'local' ? '本地代理' : ap) : '排队中…';
+          const tip = ap
+            ? '正在经本地代理（127.0.0.1:8999）抓取：' + escapeHtml(source.name) + '…失败将沿用上次缓存'
+            : '尚未发出请求（排队或缓存判断中）';
+          statusCell = '<td class="fetch" title="' + tip + '"><span class="st-pill fetch">⏳ 抓取中</span><span class="proxy-hint">' + escapeHtml(apText) + '</span></td>';
         } else if (isLive && writeErrors[source.id]) {
           // 抓到了但写不进 IndexedDB → 下次必重抓。注：不可再加 hasCache 判断 ——
           // saveCache 会先更新内存镜像，loadCache 恒为真，加上就永远显示不出来（2026-09-03 修复）
-          statusCell = '<td class="no" title="抓取成功，但缓存写入失败：' + escapeHtml(writeErrors[source.id]) + '。下次刷新必重新抓取">⚠ 存缓存失败</td>';
+          statusCell = '<td class="no" title="抓取成功，但缓存写入失败：' + escapeHtml(writeErrors[source.id]) + '。下次刷新必重新抓取"><span class="st-pill no">⚠ 缓存写入失败</span></td>';
         } else if (isLive && meta.emptyProbe) {
-          statusCell = '<td class="ok" title="本次真联网抓取成功，但解析出的条目为空（沿用上次缓存内容，仅刷新探测时间）">✓ 实时·无更新</td>';
+          statusCell = '<td class="ok" title="本次真联网抓取成功，但解析出的条目为空（沿用上次缓存内容，仅刷新探测时间）"><span class="st-pill ok">✓ 实时·无更新</span></td>';
         } else if (isLive) {
-          statusCell = '<td class="ok" title="本次刷新真联网抓取成功">✓ 实时</td>';
+          statusCell = '<td class="ok" title="本次刷新真联网抓取成功"><span class="st-pill ok">✓ 实时</span></td>';
         } else if (isFreshCache) {
-          statusCell = '<td class="ok" title="刷新间隔内，直接复用本地缓存（未联网）">✓ 缓存</td>';
-        } else if (backoffLeft > 0) {
-          statusCell = '<td class="no" title="上次联网失败，' + Math.ceil(backoffLeft / 60000) + ' 分钟后自动重试">⏸ ' + Math.ceil(backoffLeft / 60000) + ' 分后重试</td>';
+          // 间隔内 F5 刷新页面不会重新联网（防频繁抓取，属正常设计）：
+          // 倒计时让「为什么代理 cmd 里看不到请求」一目了然，并指引强制刷新入口
+          const remainMs = Registry.nextRefreshInMs(source.id);
+          const remainTip = remainMs > 0 ? '，约 ' + Math.ceil(remainMs / 60000) + ' 分钟后自动重新联网抓取' : '';
+          statusCell = '<td class="ok" title="刷新间隔内，直接复用本地缓存（未联网）' + remainTip +
+                       '。点设置区「↻ 强制刷新」可立即联网"><span class="st-pill ok">✓ 缓存</span></td>';
         } else {
-          statusCell = '<td class="no" title="联网失败，回退上次成功抓取的本地缓存">✗ 用缓存</td>';
+          statusCell = '<td class="no" title="联网失败，回退上次成功抓取的本地缓存"><span class="st-pill no">✗ 用缓存</span></td>';
         }
         const lastOk = Registry.lastOkTs(source.id);   // 最近一次成功联网时间（含"抓到但无更新"的探测）
         const lastSyncText = lastOk ? relativeTime(lastOk) : '暂无记录';
@@ -480,14 +676,17 @@
           : '存储初始化中…');
       const missing = FETCHABLE.filter(s => !Registry.loadCache(s.id)).map(s => s.name);
       const missLine = missing.length ? ' · <span style="color:#c62828">暂无缓存：' + missing.map(escapeHtml).join('、') + '</span>' : '';
-      noteBox.innerHTML = '<b>数据获取方式：</b>打开本页时，借助公共代理服务直接抓取各官方站点的原始页面，在本机解析出新闻条目（<b>无需启动任何服务，直接打开本页即可</b>）。' +
+      noteBox.innerHTML = '<b>数据获取方式：</b>打开本页时，经<b>本地 CORS 代理</b>（独立项目 cors本地代理-CSharp：D:/OneDrive资料库/30_代码项目/cors本地代理-CSharp/，端口 8999，已设开机自启、常驻托盘，一般无需手动启动）抓取各官方站点；本地代理未启动时无法联网，页面用本地缓存展示并在抓取失败时提醒。抓到的原始页面在本机解析出新闻条目。' +
         '共 ' + FETCHABLE.length + ' 个数据源；其中「上海市生态环境局」按日期从新到旧翻页，只抓缓存里没有的新内容，再按文号（沪环土/沪环规等）分到各卡片。' +
         '<b>刷新间隔：</b>1 小时内重复打开直接用本地缓存，不重复抓取（状态「✓ 缓存」）；更新慢的源（如上海市生态环境局、国家税务总局）间隔放宽，但<b>最长不超过 12 小时</b>（2026-09-02 起，原 24 小时）。' +
-        '若某源一直抓不到（代理被拦截、站点反爬等），就先用上次成功的本地缓存（状态「✗ 用缓存」），并<b>拉长重试间隔</b>：失败一次等 5 分钟，再失败翻倍，最长等 1 小时（状态「⏸ N 分后重试」），' +
-        '接口恢复后自动回到实时。点击来源名称可查看原始页面。<br>' +
+        '若某源联网失败（代理被拦截、站点反爬等），就先用上次成功的本地缓存（状态「✗ 用缓存」），下次刷新时自然重新尝试联网，' +
+        '接口恢复后自动回到实时。点击表格任意行可查看原始页面。<br>' +
+        '🔖 <b>「🔥 最新」灰色分界线：</b>线以上是<b>今天首次抓到的条目</b> —— 按本机首次入库时间判定，' +
+        '不是文章发布日期（官方置顶的旧稿今天才出现，也会算在线以上）；同一天内反复刷新位置不变，' +
+        '跨过 0 点后自动归到线下方。<br>' +
         '🩺 <b>缓存诊断：</b>' + storageText + missLine;
 
-      // 本地存储占用：显示在「清除全部缓存」按钮旁。
+      // 本地存储占用：显示在「🗄️ 缓存与刷新」块（2026-11-17 独立成块，与刷新/清空按钮同组）。
       // 2026-09-03：全部数据（新闻缓存 + 设置项）存 IndexedDB，不再涉及 localStorage。
       // 估算按 UTF-16 每字符 2 字节（registry.cacheBytes 同口径）
       const cacheSizeEl = document.getElementById('cacheSizeInfo');
@@ -506,19 +705,53 @@
     document.getElementById('newsList').addEventListener('click', e => {
       const dsBtn = e.target.closest('[data-deepseek]');
       if (dsBtn) {
-        // 「解读」按钮：取所在 li 的 URL + 标题 + 该分类的自定义提示词，复制并跳转 DeepSeek
+        // 「解读」按钮：取所在 li 的 URL + 标题 + 该分类的自定义提示词，复制并跳转
+        // 跳转平台由设置区「解读跳转」决定（registry.js AI_TARGETS 注册表，默认 DeepSeek）
+        const target = Registry.loadAITarget();
         const li = dsBtn.closest('li[data-url]');
         const url = li && li.getAttribute('data-url');
         const title = li && (li.getAttribute('title') || '');
         const cat = dsBtn.getAttribute('data-cat') || dsBtn.closest('li[data-cat]')?.getAttribute('data-cat') || '';
-        const PROMPTS = loadPrompts();
+        const PROMPTS = Registry.loadPrompts();
         const suffix = (PROMPTS[cat] || '').trim();   // 自定义提示词为追加内容，可留空
         if (!url) { showSnackbar('当前条目没有可用链接'); return; }
         // 拼接格式（与设置区预览一致）：{url}，标题：{标题}，解读下内容。{提示词}
         const prompt = url + (title ? '，标题：' + title : '') + '，解读下内容。' + suffix;
         copyText(prompt);
-        showSnackbar('已复制，可去 DeepSeek 粘贴');
-        window.open('https://chat.deepseek.com', '_blank', 'noopener');
+        // 标记已读（2026-10-20）：只有点「解读」才算，打开原文不算；已读不可撤销，但按钮仍可再点。
+        // 就地改当前这一条的样式与按钮文案 —— 不重建卡片，避免「🔥 最新」跑马灯被重置回顶部。
+        // key 取自 li[data-key]（真实链接；无链接时为 't:标题'），与 buildCardHTML 的判定同源。
+        const readKey = li ? (li.getAttribute('data-key') || '') : '';
+        if (readKey) {
+          markRead(readKey);
+          li.classList.add('read');
+          dsBtn.classList.add('read');
+          dsBtn.textContent = '✓ 已读';
+          dsBtn.title = '已读过，点击可再次解读';
+          // 最新栏以外的卡片中同一篇（同 data-key）立即跟随灰化：就地加 class 即可，
+          // 不重建卡片 —— 避免「🔥 最新」跑马灯和各卡片滚动位置被重置。
+          // 设置开关关闭时最新栏以外的卡片不高亮灰态（最新栏仍正常标记）；反向不成立：
+          // 点最新栏以外的卡片条目只是打开原文，不会触发已读（见下方 [data-url] 分支）
+          if (READ_IN_CARDS) {
+            for (const other of document.querySelectorAll('.news-source li[data-key]')) {
+              if (other !== li && other.getAttribute('data-key') === readKey) other.classList.add('read');
+            }
+          }
+        }
+        showSnackbar('已复制，可去 ' + target.name + ' 粘贴');
+        // 「只看未读」开启时：标记已读后立即重建最新栏，把刚读过的条目移出列表（聚焦剩余未读）。
+        // 重建会让跑马灯回到顶部 —— 当前条目刚处理完，回顶即看到下一条未读，符合预期；
+        // 若该 li 本就在最新栏，上面几行就地样式更新会随重建被替换，无害
+        if (LATEST_UNREAD_ONLY) updateCard(getMerged()[0]);
+        // 跳转 URL 由 registry.buildAITargetUrl 统一拼接（各平台官方参数/油猴脚本机制的差异见注册表注释）；
+        // 剪贴板始终同步复制兜底
+        window.open(Registry.buildAITargetUrl(target, prompt), '_blank', 'noopener');
+        return;
+      }
+      // 「只看未读」开关（2026-11-09）：仅「🔥 最新」卡片头部有，点击切换过滤状态；
+      // latest 头部无 data-url，不会误触发跳转分支
+      if (e.target.closest('[data-unread-toggle]')) {
+        setLatestUnreadOnly(!LATEST_UNREAD_ONLY);
         return;
       }
       // 「查看更多」banner（上海市生态环境局组底部）：跳转页面 A（shhj_all.html，全部公文）
@@ -543,15 +776,15 @@
       window.open(rowEl.getAttribute('data-url'), '_blank', 'noopener');
     });
 
-    // Snackbar：底部短暂提示「已复制」信息，3 秒后自动消失
+    // Snackbar：底部居中短暂提示，默认 3 秒后自动消失；可传第二个参数自定义时长（毫秒）
     let snackbarTimer = null;
-    function showSnackbar(message) {
+    function showSnackbar(message, durationMs) {
       const el = document.getElementById('snackbar');
       if (!el) return;
       el.textContent = message;
       el.classList.add('show');
       clearTimeout(snackbarTimer);
-      snackbarTimer = setTimeout(() => el.classList.remove('show'), 3000);
+      snackbarTimer = setTimeout(() => el.classList.remove('show'), durationMs || 3000);
     }
 
     // 复制文本到剪贴板：优先 Clipboard API；file:// 等非安全上下文不可用时回退 textarea+execCommand
@@ -690,10 +923,10 @@
       }
     }
 
-    // ============ 抓取调度：按代理并行抓取，每完成一源回调一次进度 ============
-    // 多代理并行：按 LPT 贪心把源分到各代理桶（见 fetchAllSources），每桶固定一个「首选代理」并在桶内串行抓取，
-    // 各桶之间用 Promise.all 并行 —— 实现「不同代理并发、同一代理不并发」，
-    // 避免同时打爆单个首选代理而触发限流/封禁；单代理失败时才回退其他代理（量少，风险可控）。
+    // ============ 抓取调度：按桶并行抓取，每完成一源回调一次进度 ============
+    // 多桶并行：按 LPT 贪心把源分到各代理桶（见 fetchAllSources），每桶固定一个「首选代理」并在桶内串行抓取，
+    // 各桶之间用 Promise.all 并行。当前仅剩本地代理（支持并发），6 桶并行打本地代理、桶内串行
+    // —— 与此前本地代理在线时的实际抓取形态一致；单代理失败即本源本轮失败（回退缓存）。
     // 只调度 FETCHABLE；块派生源不占位（数据来自父源一次抓取后拆分）。
     // onProgress(done, total, srcId, result)：每完成一源回调一次，result = { items, live }（见 registry.fetchItems）
     // 返回：本次结果 { liveItems, liveFlags }
@@ -712,6 +945,10 @@
     }
     async function fetchAllSources(force, onProgress) {
       const result = { liveItems: {}, liveFlags: {}, liveMeta: {} };
+      // 代理失效检测统计：attempted = 本轮真实尝试联网的源数（排除间隔内复用缓存）；
+      // failed = 尝试过但完全失败（无 items）的源数。attempted>0 且 failed===attempted → 全源拉取失败
+      result.attempted = 0;
+      result.failed = 0;
       const total = FETCHABLE.length;
       // 调度提速（LPT 贪心，自适应、无硬编码）：以缓存中记录的上轮抓取耗时 dur 为估算，
       // 耗时大的源优先分配进「累计负载最小」的代理桶 —— 慢源最先开工、各桶总时长最均衡，整体完成最快；
@@ -736,11 +973,20 @@
           const r = await Registry.fetchItems(source, force, bucket.preferred);   // { items, live } | null
           fetchingIds.delete(source.id);
           done++;
-          // r = { items, live, emptyProbe?, backoff? } | null（网络失败）
-          // 退避跳过（backoff>0）无 items，也要记进 liveMeta，底部表格据此显示「⏸ N 分后重试」
+          // r = { items, live, emptyProbe? } | null（网络失败）
+          // 代理失效检测：仅统计「真正尝试联网」的源 ——
+          //   null（全部代理失败）→ attempted+1, failed+1
+          //   r.live===true（联网成功，含 emptyProbe 空探测）→ attempted+1
+          //   r.live===false（间隔内复用缓存，未联网）→ 不计
           if (r) {
             if (r.items) { result.liveItems[source.id] = r.items; result.liveFlags[source.id] = !!r.live; }
-            result.liveMeta[source.id] = { emptyProbe: !!r.emptyProbe, backoff: r.backoff || 0 };
+            result.liveMeta[source.id] = { emptyProbe: !!r.emptyProbe };
+            if (r.live) {
+              result.attempted++;   // 真联网成功（抓到内容或空探测均视为链路可用）
+            }
+          } else {
+            result.attempted++;     // 真实网络/代理全失败
+            result.failed++;
           }
           if (onProgress) onProgress(done, total, source.id, r);   // 拉到一源即回报，触发增量刷新
         }
@@ -748,7 +994,9 @@
       return result;
     }
 
-    // 头部「抓取中…」提示：显示时按进度更新文本「抓取中 n/N…」（带进度），结束/降级时消隐
+    // 抓取进度（模块级：代理切换回调触发头部指示刷新时读取当前值）
+    let progressDone = 0, progressTotal = 0;
+    // 头部「抓取中…」提示：显示时按进度更新文本「抓取中 n/N 源（当前代理）」，结束/降级时消隐
     function showFetching(visible, done, total) {
       const el = document.getElementById('fetching');
       if (!el) return;
@@ -756,14 +1004,17 @@
       if (visible) {
         // 准确描述：并行抓取所有「可联网」源（每源按自身刷新间隔或 force 判断），每完成一源进度 +1。
         // 非全量历史：各源按自身策略取增量/最新（如 shhj 每年最新 1 页 + 随机 1 页）。
-        el.textContent = (total && total > 0) ? ('联网抓取中 ' + done + '/' + total + ' 源…') : '联网抓取中…';
+        // 后缀实时显示当前正在使用的代理（registry 上报、去重；「本地代理」= 127.0.0.1:8999）
+        const aps = Registry.activeProxyNames();
+        const apText = aps.length ? '（' + aps.map(n => n === 'local' ? '本地代理' : n).join('、') + '）' : '';
+        el.textContent = ((total && total > 0) ? ('联网抓取中 ' + done + '/' + total + ' 源') : '联网抓取中…') + apText;
       }
     }
 
     // ============ 启动：装载 IndexedDB 缓存 → 首屏渲染（不空白）→ 联网抓取 → 重渲染 ============
     // force=true 忽略刷新间隔强制联网；false 时各源按自身间隔（默认 1h，低频源最长 12h）判断
     async function loadNews(force) {
-      if (newsLoading) { showSnackbar('正在抓取中，请稍候'); return; }   // 防连点：避免重复打爆公共代理
+      if (newsLoading) { showSnackbar('正在抓取中，请稍候'); return; }   // 防连点：避免重复触发抓取
       newsLoading = true;
       try {
       // 0) 存储就绪：initStorage 把 IndexedDB 的 caches + kv 载入内存镜像，
@@ -780,14 +1031,15 @@
       renderNews(initialView);
       renderSourceTable();
       renderUpdatedTime();
-      if (!AUTO_ONLINE && !force) return;
 
       // 2) 联网抓取全部源，右上角实时显示进度
       liveItems = {};
       liveFlags = {};
       liveMeta = {};
+      progressDone = 0; progressTotal = FETCHABLE.length;
       showFetching(true, 0, FETCHABLE.length);
       const result = await fetchAllSources(force, (done, total, srcId, r) => {
+        progressDone = done; progressTotal = total;
         showFetching(true, done, total);            // 进度 n/N
         if (srcId && r) {                           // 边抓边记：增量刷新期间即可读到
           if (r.items) { liveItems[srcId] = r.items; liveFlags[srcId] = !!r.live; }
@@ -799,40 +1051,114 @@
       liveFlags = result.liveFlags;
       liveMeta = result.liveMeta;
       showFetching(false);
+      progressTotal = 0;   // 抓取结束：停止代理切换回调对头部指示的刷新
 
       // 3) 用合并后的实时数据重渲染（getMerged 每周期只算一次，避免重复计算）
       const refreshedView = getMerged();
       renderNews(refreshedView);
       renderSourceTable();
       renderUpdatedTime();
+
+      // 4) 全源拉取失败检测：本轮确有源尝试联网且全部失败 → 提醒开启本地 CORS 代理
+      //    （公共代理已移除，本地代理是唯一联网路径；提示目录 + 端口便于用户自行启动）
+      if (result.attempted > 0 && result.failed >= result.attempted) {
+        // 区分本地代理状态给出可行动提示，而不是笼统地让用户开代理
+        //（此前本地代理明明在线也提示「请开启本地代理」——根因是探测竞态，已修复）
+        const alive = Registry.isLocalProxyAlive();
+        console.warn('[news] 全部 ' + result.attempted + ' 个尝试联网的源均拉取失败；本地代理在线=' + alive);
+        showSnackbar(alive
+          ? '⚠️ 数据拉取失败：本地代理在线但各源抓取均失败，详见浏览器控制台 [news] 日志'
+          : '⚠️ 数据拉取失败：本地代理不可达（当前唯一联网路径）。请确认 cors本地代理-CSharp 正在运行（已设开机自启，看托盘图标；端口 8999），详见控制台 [news] 日志', 9000);
+      }
       } finally {
         newsLoading = false;
       }
     }
 
     // ============ 设置交互 ============
-    document.getElementById('maxInput').addEventListener('input', e => {
-      MAX_PER_SOURCE = clampInt(e.target.value, 5, 1, 12);
+    // 每栏条数：输入框与 −/+ 步进按钮共用同一套写入逻辑（clamp 1~12 → 存 kv → 重渲染）
+    function setMaxPerSource(value, syncInput) {
+      MAX_PER_SOURCE = clampInt(value, 5, 1, 12);
+      if (syncInput) document.getElementById('maxInput').value = MAX_PER_SOURCE;   // 按钮点击后回写输入框
       Registry.setKV(STORAGE_KEY.maxPerSource, MAX_PER_SOURCE);
       renderNews(getMerged());
+    }
+    document.getElementById('maxInput').addEventListener('input', e => setMaxPerSource(e.target.value, false));
+    document.getElementById('maxMinus').addEventListener('click', () => setMaxPerSource(MAX_PER_SOURCE - 1, true));
+    document.getElementById('maxPlus').addEventListener('click', () => setMaxPerSource(MAX_PER_SOURCE + 1, true));
+    // 「新」徽标天数：与条数同一套步进交互（clamp 1~10 → 存 kv → 重渲染刷新徽标）。
+    // registry.isRecent 直接读 kv news_new_days，写入后立即生效（主页与公文页共用）
+    function setNewBadgeDays(value, syncInput) {
+      NEW_BADGE_DAYS = clampInt(value, 3, 1, 10);
+      if (syncInput) document.getElementById('newDaysInput').value = NEW_BADGE_DAYS;
+      Registry.setKV(STORAGE_KEY.newBadgeDays, NEW_BADGE_DAYS);
+      renderNews(getMerged());
+    }
+    document.getElementById('newDaysInput').addEventListener('input', e => setNewBadgeDays(e.target.value, false));
+    document.getElementById('newDaysMinus').addEventListener('click', () => setNewBadgeDays(NEW_BADGE_DAYS - 1, true));
+    document.getElementById('newDaysPlus').addEventListener('click', () => setNewBadgeDays(NEW_BADGE_DAYS + 1, true));
+    // 「最新栏以外的卡片显示已读灰色」开关（2026-10-29）：只影响最新栏之外的卡片，最新栏始终按已读灰化。
+    // 切换时就地刷新现有卡片，不重建 —— 保留「🔥 最新」跑马灯位置与各卡片滚动位置
+    document.getElementById('readCardsChk').addEventListener('change', e => {
+      READ_IN_CARDS = e.target.checked;
+      Registry.setKV(STORAGE_KEY.readInCards, READ_IN_CARDS ? 1 : 0);
+      applyReadInCards();
+      showSnackbar(READ_IN_CARDS ? '已读灰色已同步到最新栏以外的卡片' : '已读灰色仅在最新栏显示');
     });
-    document.getElementById('autoChk').addEventListener('change', e => {
-      AUTO_ONLINE = e.target.checked;
-      Registry.setKV(STORAGE_KEY.autoOnline, AUTO_ONLINE ? 1 : 0);
-      loadNews();   // 切换自动加载时仍按各源刷新间隔判断，不强制
+    // 「解读跳转」单选组（2026-11-17）：事件委托到组容器，勾选 → 存 kv → 底部提示确认；
+    // 同时就地更新最新栏「解读」按钮的悬停提示（显示新平台地址，只改 title 不重建卡片，跑马灯不动）
+    document.getElementById('aiTargetGroup').addEventListener('change', e => {
+      if (e.target.name !== 'aiTarget') return;
+      Registry.saveAITarget(e.target.value);
+      const target = Registry.loadAITarget();
+      for (const btn of document.querySelectorAll('[data-deepseek]')) {
+        btn.title = btn.classList.contains('read') ? '已读 · ' + target.name + ' 解读' : target.name + ' 解读';
+      }
+      showSnackbar('解读跳转已切换为 ' + target.name);
     });
-    // 「清除全部缓存」：二次确认后清空本地全部数据（IndexedDB 的 caches 表 + kv 表），
+    // 「解读跳转」单选组快捷打开（2026-11-17 用户要求）：点击「已选中」的平台 → 直接打开该平台首页
+    // （原生 radio 点已选项不触发 change，恰好可作为"快捷打开"手势；双击新平台 = 第一次选中 + 第二次打开）。
+    // 判定用 kv 里保存的选中 id 而非 e.target.checked —— click 时 checked 已被浏览器更新为新值，不可靠。
+    // 800ms 双击去重：同一平台连续两击只开一个标签页。
+    let aiQuickOpenId = '', aiQuickOpenTs = 0;
+    document.getElementById('aiTargetGroup').addEventListener('click', e => {
+      const label = e.target.closest('label.ai-radio');
+      if (!label) return;
+      const input = label.querySelector('input[name="aiTarget"]');
+      if (!input || input.value !== Registry.loadAITarget().id) return;   // 非当前选中：交给 change 正常切换
+      if (input.value === aiQuickOpenId && Date.now() - aiQuickOpenTs < 800) return;   // 双击去重
+      aiQuickOpenId = input.value;
+      aiQuickOpenTs = Date.now();
+      const target = Registry.loadAITarget();
+      window.open(target.url, '_blank', 'noopener');
+      showSnackbar('已打开 ' + target.name + ' 首页');
+    });
+    // 「🔥 最新」栏「只看未读」开关（2026-11-09）：切换 → 存 kv → 重建最新栏卡片。
+    // 只重建 latest 一片（开关本身在卡片头部，随重建更新文案与状态），其他卡片不受影响；
+    // 内容变化后跑马灯自动重启并回到顶部（updateCard 内处理）
+    function setLatestUnreadOnly(on) {
+      LATEST_UNREAD_ONLY = on;
+      Registry.setKV(STORAGE_KEY.latestUnreadOnly, on ? 1 : 0);
+      updateCard(getMerged()[0]);
+      showSnackbar(on ? '「最新」栏只显示未读条目' : '「最新」栏显示全部条目');
+    }
+    // 「清除全部数据」：二次确认后清空本地全部数据（IndexedDB 的 caches 表 + kv 表），
     // 并即时以空数据重渲染。await 删除完成（IndexedDB 异步落盘），避免刚清除就打开页面 A 读到旧缓存；
     // 收藏星标（news_star_tags）写入空收藏而非删除键 —— 否则 star-store 的 load() 会自动恢复默认收藏（沪环土/沪环规）
+    // 「强制刷新」：忽略各源刷新间隔，全部源立即重新联网（缓存与设置不动）。
+    // F5 刷新页面只按间隔复用缓存，间隔内的源不会发请求（代理 cmd 里看不到属正常）
+    document.getElementById('forceRefreshBtn').addEventListener('click', () => loadNews(true));
     document.getElementById('clearCacheBtn').addEventListener('click', async () => {
-      if (!window.confirm('确定要清除全部本地数据吗？\n\n将清除：\n· 新闻缓存（IndexedDB）\n· 收藏星标（沪环土/沪环规等 ★）\n· 翻页游标\n· 用户设置（每栏条数 / 自动联网 / 解读提示词）\n\n此操作不可撤销，清除后需重新联网抓取。')) {
+      if (!window.confirm('确定要清除全部本地数据吗？\n\n将清除：\n· 新闻缓存（IndexedDB）\n· 收藏星标（沪环土/沪环规等 ★）\n· 已读标记（「最新」栏 ✓ 已读）\n· 翻页游标\n· 用户设置（每栏条数 / 「新」标记天数 / 已读同步 / 只看未读 / 解读提示词 / 解读跳转平台）\n\n此操作不可撤销，清除后需重新联网抓取。')) {
         return;
       }
-      await Registry.clearAllCache();   // 一次清空 caches + kv 两张表（缓存 / 设置 / 收藏 / 游标 / 退避记录）
+      await Registry.clearAllCache();   // 一次清空 caches + kv 两张表（缓存 / 设置 / 收藏 / 游标）
       // 收藏写空（防默认收藏自动恢复）；其余设置项保持已删除状态 → 读时回退默认值
       if (window.NewsStars) { try { window.NewsStars.reset(); } catch (e) {} }
       MAX_PER_SOURCE = 5;
-      AUTO_ONLINE = true;
+      NEW_BADGE_DAYS = 3;
+      READ_IN_CARDS = true;
+      LATEST_UNREAD_ONLY = false;
       syncSettingsUI();   // 输入框/复选框/提示词恢复默认（提示词已随 kv 清空，loadPrompts 回退硬编码默认）
       liveItems = {};
       liveFlags = {};
@@ -840,7 +1166,7 @@
       renderNews(getMerged());
       renderSourceTable();
       renderUpdatedTime();
-      showSnackbar('已清除全部本地数据（缓存 · 收藏 · 设置）');
+      showSnackbar('已清除全部本地数据（缓存 · 收藏 · 已读 · 设置）');
     });
 
     // ============ 解读提示词：加载已存值填充输入框，输入时实时保存并更新预览 ============
@@ -851,7 +1177,7 @@
     let activeCat = null;   // 当前聚焦的提示词分类
 
     function buildPrompt(cat) {
-      const prompts = loadPrompts();
+      const prompts = Registry.loadPrompts();
       const suffix = (prompts[cat] || '').trim();   // 提示词是追加内容，可为空
       return PREVIEW_SAMPLE.url + '，标题：' + PREVIEW_SAMPLE.title + '，解读下内容。' + suffix;
     }
@@ -868,9 +1194,7 @@
     for (const el of document.querySelectorAll('#promptBody input[data-cat]')) {
       const cat = el.getAttribute('data-cat');
       el.addEventListener('input', () => {
-        const cur = loadPrompts();
-        cur[cat] = el.value.trim();
-        savePrompts(cur);
+        Registry.savePrompt(cat, el.value.trim());   // 只保存当前分类，未编辑分类继续跟随默认值
         if (activeCat === cat) updatePreview(cat);   // 仅焦点所在输入框实时刷新预览
       });
       el.addEventListener('focus', () => { activeCat = cat; updatePreview(cat); });
