@@ -150,11 +150,11 @@
     // 键名沿用旧名，读取走 Registry.getKV（initStorage 后为同步内存读），写入异步落盘
     const STORAGE_KEY = {
       maxPerSource: 'news_max',   // 每栏显示条数
-      newBadgeDays: 'news_new_days',  // 「新」徽标判定天数（1~60，默认 3；registry.isRecent 也读此键）
+      newBadgeDays: 'news_new_days',  // 「新」徽标判定天数（1~10，默认 3；registry.isRecent 也读此键）
       readMarks:    'news_read',  // 「最新」栏已读标记：{ v:1, t:{ [文章链接|'t:标题']: 时间戳 } }
       readInCards:  'news_read_cards',  // 最新栏以外的卡片是否跟随显示已读灰态（1=显示，0=不显示；最新栏不受影响）
       latestUnreadOnly: 'news_latest_unread_only'  // 「🔥 最新」栏「只看未读」开关（1=仅显示未读条目，默认 0=显示全部）
-      // prompts 已迁 registry.js（PROMPTS_KEY 'news_prompts'，Registry.loadPrompts/savePrompts）
+      // prompts 已迁 registry.js（PROMPTS_KEY 'news_prompts'，Registry.loadPrompts/savePrompt）
     };
     // 已读记录上限（2026-10-20）：URL 较长，800 条约 200KB；超出按时间删最旧，
     // 避免长期使用后 kv 记录无限膨胀（「最新」栏只展示近 30 天，800 条足够覆盖）。
@@ -165,7 +165,7 @@
     const SHHJ_DYN_TURN_MS = 3600000;
 
     // ============ 解读提示词（按分类，用户可自定义） ============
-    // 2026-10-03 迁至 registry.js（DEFAULT_PROMPTS / loadPrompts / savePrompts）：
+    // 2026-10-03 迁至 registry.js（DEFAULT_PROMPTS / loadPrompts / savePrompt）：
     // 主页与 yzyz_all 等独立页共用同一份定义与 kv 存储，避免两处文案漂移。
     // kv 键 'news_prompts'：{ fin, yanbao, soil, huanbao, urban }，空值回退硬编码默认。
 
@@ -237,17 +237,30 @@
       return (o && o.v === 1 && o.t && typeof o.t === 'object') ? Object.assign({}, o.t) : {};
     }
     function readSetOf() { return new Set(Object.keys(readMap())); }
-    function markRead(key) {
-      if (!key) return;
-      const map = readMap();
-      if (map[key]) return;                       // 已记过：不重复写盘
-      map[key] = Date.now();
+    // 写入已读表：超上限按时间删最旧。单条与批量共用，保证「一次读、一次写盘」
+    function saveReadMap(map) {
       const keys = Object.keys(map);
       if (keys.length > READ_MAX) {               // 超上限：按时间删最旧
         keys.sort((a, b) => map[a] - map[b]);
         for (const k of keys.slice(0, keys.length - READ_MAX)) delete map[k];
       }
       Registry.setKV(STORAGE_KEY.readMarks, { v: 1, t: map });
+    }
+    function markRead(key) {
+      if (!key) return;
+      const map = readMap();
+      if (map[key]) return;                       // 已记过：不重复写盘
+      map[key] = Date.now();
+      saveReadMap(map);
+    }
+    // 批量标记（「全部已读」用）：一次读表、一次落盘，已标记的跳过；返回本次新增条数
+    function markReadMany(keys) {
+      const map = readMap();
+      const now = Date.now();
+      let added = 0;
+      for (const k of keys) if (k && !map[k]) { map[k] = now; added++; }
+      if (added) saveReadMap(map);
+      return added;
     }
     // 设置区开关切换时，就地刷新最新栏以外卡片的已读灰态（不重建卡片，避免跑马灯/滚动位置重置）。
     // 最新栏始终保留已读灰化，只处理 data-src-id 非 latest 的卡片。
@@ -455,6 +468,11 @@
       // 「🔥 最新」卡片头部右侧「只看未读」开关（2026-11-09）：安卓风格小滑块（与设置区
       // 开关同风格，缩小为 32×18 适配头部高度）+ 文字，点击整块切换；开启后最新栏仅显示未读条目。
       // name 占满剩余宽度（flex:1），开关自然被推到头部右上角
+      // 「全部标为已读」按钮（2026-12-02）：仅「最新」栏头部，紧挨「只看未读」开关左侧。
+      // 用 button 而非 span —— 可键盘聚焦、语义为"操作"；文案带「标为」避免被读成状态徽标
+      const markAllHTML = source.id === 'latest'
+        ? '<button type="button" class="mark-all-read" data-mark-all-read="1" title="把「最新」栏当前显示的条目全部标为已读（会先确认）">全部标为已读</button>'
+        : '';
       const unreadToggleHTML = source.id === 'latest'
         ? '<span class="unread-toggle' + (LATEST_UNREAD_ONLY ? ' on' : '') + '" data-unread-toggle="1" title="' +
           (LATEST_UNREAD_ONLY ? '已开启：最新栏仅显示未读条目，点击关闭' : '开启后最新栏仅显示未点过「解读」的条目') +
@@ -462,7 +480,7 @@
         : '';
       return '<div class="news-source" data-src-id="' + escapeHtml(source.id) + '">' +
         '<div class="src-head"' + headUrlAttr + '>' +
-          '<span class="name">' + escapeHtml(source.name) + '</span>' + unreadToggleHTML +
+          '<span class="name">' + escapeHtml(source.name) + '</span>' + markAllHTML + unreadToggleHTML +
         '</div>' +
         (source.id === 'latest'
           ? '<ul><div class="m-track">' + rows + '</div></ul>'   // 跑马灯：内层轨道容器，JS 移动它实现滚动
@@ -593,7 +611,7 @@
     }
 
     // 代理切换时刷新底部表格：让「⏳ 抓取中」tooltip 实时显示当前正在用哪个代理
-    //（切换频率低：每源最多 6 次，重绘开销可忽略）
+    //（当前仅本地代理一条联网路径，实际不会发生切换；回调保留，兼容将来加回公共代理）
     Registry.setOnProxyChange(() => {
       renderSourceTable();
       if (progressTotal) showFetching(true, progressDone, progressTotal);   // 头部「抓取中」同步显示当前代理
@@ -677,7 +695,7 @@
       const missing = FETCHABLE.filter(s => !Registry.loadCache(s.id)).map(s => s.name);
       const missLine = missing.length ? ' · <span style="color:#c62828">暂无缓存：' + missing.map(escapeHtml).join('、') + '</span>' : '';
       noteBox.innerHTML = '<b>数据获取方式：</b>打开本页时，经<b>本地 CORS 代理</b>（独立项目 cors本地代理-CSharp：D:/OneDrive资料库/30_代码项目/cors本地代理-CSharp/，端口 8999，已设开机自启、常驻托盘，一般无需手动启动）抓取各官方站点；本地代理未启动时无法联网，页面用本地缓存展示并在抓取失败时提醒。抓到的原始页面在本机解析出新闻条目。' +
-        '共 ' + FETCHABLE.length + ' 个数据源；其中「上海市生态环境局」按日期从新到旧翻页，只抓缓存里没有的新内容，再按文号（沪环土/沪环规等）分到各卡片。' +
+        '共 ' + FETCHABLE.length + ' 个数据源；其中「上海市生态环境局」按年份从新到旧检索（每年取最新 1 页 + 随机 1 页），只抓缓存里没有的新内容，再按文号（沪环土/沪环规等）分到各卡片。' +
         '<b>刷新间隔：</b>1 小时内重复打开直接用本地缓存，不重复抓取（状态「✓ 缓存」）；更新慢的源（如上海市生态环境局、国家税务总局）间隔放宽，但<b>最长不超过 12 小时</b>（2026-09-02 起，原 24 小时）。' +
         '若某源联网失败（代理被拦截、站点反爬等），就先用上次成功的本地缓存（状态「✗ 用缓存」），下次刷新时自然重新尝试联网，' +
         '接口恢复后自动回到实时。点击表格任意行可查看原始页面。<br>' +
@@ -746,6 +764,11 @@
         // 跳转 URL 由 registry.buildAITargetUrl 统一拼接（各平台官方参数/油猴脚本机制的差异见注册表注释）；
         // 剪贴板始终同步复制兜底
         window.open(Registry.buildAITargetUrl(target, prompt), '_blank', 'noopener');
+        return;
+      }
+      // 「全部已读」（2026-12-02）：仅「最新」栏头部有，先二次确认再批量标记
+      if (e.target.closest('[data-mark-all-read]')) {
+        markAllLatestRead();
         return;
       }
       // 「只看未读」开关（2026-11-09）：仅「🔥 最新」卡片头部有，点击切换过滤状态；
@@ -1142,12 +1165,47 @@
       updateCard(getMerged()[0]);
       showSnackbar(on ? '「最新」栏只显示未读条目' : '「最新」栏显示全部条目');
     }
-    // 「清除全部数据」：二次确认后清空本地全部数据（IndexedDB 的 caches 表 + kv 表），
-    // 并即时以空数据重渲染。await 删除完成（IndexedDB 异步落盘），避免刚清除就打开页面 A 读到旧缓存；
-    // 收藏星标（news_star_tags）写入空收藏而非删除键 —— 否则 star-store 的 load() 会自动恢复默认收藏（沪环土/沪环规）
+    // 「全部已读」（2026-12-02）：把「🔥 最新」栏当前渲染的条目一次性标为已读。
+    // 范围 = 该卡片现有条目（最多 40 条；开启「只看未读」时是过滤后的可见子集），
+    // 即用户眼前这一批 —— 被 30 天窗口 / 40 条上限挡在外面的条目不在此列。
+    // 批量一次落盘；UI 就地灰化（不重建卡片，保住跑马灯位置），仅「只看未读」开启时需重建。
+    function markAllLatestRead() {
+      const lis = Array.from(document.querySelectorAll('.g-latest .news-source li[data-key]'));
+      if (!lis.length) { showSnackbar('「最新」栏暂无可标记的条目'); return; }
+      const keys = lis.map(li => li.getAttribute('data-key')).filter(Boolean);
+      const rs = readSetOf();                      // 只读一次镜像，避免逐条查
+      const unread = keys.filter(k => !rs.has(k));
+      if (!unread.length) { showSnackbar('「最新」栏条目已全部标记为已读'); return; }
+      if (!window.confirm('把「🔥 最新」栏当前 ' + unread.length + ' 条未读全部标为已读？\n\n' +
+        '· 标题变灰、按钮显示「✓ 已读」\n' +
+        '· 与单条「解读」一致，标记后不可撤销')) return;
+      markReadMany(unread);
+      const set = new Set(unread);
+      for (const li of lis) {
+        if (!set.has(li.getAttribute('data-key'))) continue;
+        li.classList.add('read');
+        const btn = li.querySelector('[data-deepseek]');
+        if (btn) {
+          btn.classList.add('read');
+          btn.textContent = '✓ 已读';
+          btn.title = '已读过，点击可再次解读';
+        }
+      }
+      // 最新栏以外的卡片同一篇跟随灰化（受设置开关控制，与单条「解读」同口径）
+      if (READ_IN_CARDS) {
+        for (const other of document.querySelectorAll('.news-source:not([data-src-id="latest"]) li[data-key]')) {
+          if (set.has(other.getAttribute('data-key'))) other.classList.add('read');
+        }
+      }
+      showSnackbar('已把 ' + unread.length + ' 条标记为已读');
+      if (LATEST_UNREAD_ONLY) updateCard(getMerged()[0]);   // 只看未读：把刚标记的移出列表
+    }
     // 「强制刷新」：忽略各源刷新间隔，全部源立即重新联网（缓存与设置不动）。
     // F5 刷新页面只按间隔复用缓存，间隔内的源不会发请求（代理 cmd 里看不到属正常）
     document.getElementById('forceRefreshBtn').addEventListener('click', () => loadNews(true));
+    // 「清除全部数据」：二次确认后清空本地全部数据（IndexedDB 的 caches 表 + kv 表），
+    // 并即时以空数据重渲染。await 删除完成（IndexedDB 异步落盘），避免刚清除就打开页面 A 读到旧缓存；
+    // 收藏星标（news_star_tags）写入空收藏而非删除键 —— 否则 star-store 的 load() 会自动恢复默认收藏（沪环土/沪环规）
     document.getElementById('clearCacheBtn').addEventListener('click', async () => {
       if (!window.confirm('确定要清除全部本地数据吗？\n\n将清除：\n· 新闻缓存（IndexedDB）\n· 收藏星标（沪环土/沪环规等 ★）\n· 已读标记（「最新」栏 ✓ 已读）\n· 翻页游标\n· 用户设置（每栏条数 / 「新」标记天数 / 已读同步 / 只看未读 / 解读提示词 / 解读跳转平台）\n\n此操作不可撤销，清除后需重新联网抓取。')) {
         return;

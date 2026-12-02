@@ -443,8 +443,8 @@
 
   // ==================== 统一抓取链路 ====================
   // 代理遍历顺序：从 preferred（首选代理下标）开始，其余代理按定义顺序兜底。
-  // 首个代理失败时才回退到其他代理 —— 并发抓取时把压力按源分散到不同代理上，
-  // 避免所有源同时打爆同一个首选代理而触发限流/封禁。
+  // 首个代理失败时才回退到其他代理。公共代理已移除、当前只剩本地代理一个，order 恒为 [0]；
+  // 下面「本地代理置顶」的防御逻辑保留，将来加回公共代理时才需要按源分散压力。
   function proxyOrder(preferred) {
     const n = PROXIES.length;
     const order = [];
@@ -855,7 +855,6 @@
     saved[cat] = String(value == null ? '' : value);
     return setKV(PROMPTS_KEY, saved);
   }
-  function savePrompts(prompts) { setKV(PROMPTS_KEY, prompts); }
 
   // ============ 解读跳转目标（AI 平台注册表，2026-11-17） ============
   // 扩展性设计：新增平台只需往 AI_TARGETS 数组加一条 { id, name, url[, queryParam] }，
@@ -948,7 +947,7 @@
     isLocalProxyAlive: () => localProxyAlive,   // 本地代理探测结果（全失败提示区分根因用）
     setOnProxyChange,   // 渲染层注册代理切换回调 (sourceId, proxyName)，用于刷新「抓取中」tooltip
     GROUPS, GROUP, groupMeta, WINDOW,
-    absUrl, normalizeDate, isRecent, freshDateOf, loadPrompts, savePrompts, savePrompt,
+    absUrl, normalizeDate, isRecent, freshDateOf, loadPrompts, savePrompt,
     AI_TARGETS, loadAITarget, saveAITarget, buildAITargetUrl,   // 解读跳转平台注册表（主页设置区 + 独立页共用）
     // 条目规范化（标题实体解码 / 日期倒序）：源解析器与独立页可直接复用
     decodeEntities, normalizeTitle, normalizeItems, dateTs,

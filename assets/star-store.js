@@ -51,7 +51,6 @@
     return !!store.stars[tag];
   }
 
-  function all() { return Object.keys(store.stars); }
   function ordered() {
     return Object.keys(store.stars).sort(function (a, b) { return a.localeCompare(b, 'zh'); });
   }
@@ -73,6 +72,6 @@
 
   window.NewsStars = {
     KEY: KEY, load: load, isStarred: isStarred,
-    toggle: toggle, all: all, ordered: ordered, prune: prune, reset: reset
+    toggle: toggle, ordered: ordered, prune: prune, reset: reset
   };
 })();

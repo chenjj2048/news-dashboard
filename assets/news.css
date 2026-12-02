@@ -3,7 +3,7 @@
 html, body { height: 100%; font-family: -apple-system, "Microsoft YaHei", "PingFang SC", Arial, sans-serif; }
 body { background: #f7f8fa; }
 
-/* ===== 主视图（8 源 · 4 大类，参考 hermes news-hub；纯前端代理实时抓取 + 内置解析） ===== */
+/* ===== 主视图（13 源 · 6 大类，参考 hermes news-hub；纯前端代理实时抓取 + 内置解析） ===== */
 .view-news { min-height: 100%; padding: 0 30px 28px; }  /* 顶部留白移入 .news-head，保证 sticky 初始即贴顶 */
 
 /* 大类分组：🔥 最新 / 📊 经济金融 / 🌱 土壤环保 / 🏗️ 规划建设，竖直排布，组内统一 2 列 */
@@ -67,11 +67,6 @@ body { background: #f7f8fa; }
    与「上海市生态环境局」查看更多同款灰色样式（.more-banner 基础规则），保持全站一致 */
 /* 组底横幅（def.moreLink 声明的源，如一瑜中的 → yzyz_all.html）：与「上海市生态环境局」
    查看更多同款灰色样式（直接复用 .more-banner 基础规则），保持全站一致 */
-/* 分块标签（底部表格）：块源行标识，灰底弱化 */
-.g-tag.block-tag { color: #6b7280; background: #f0f2f7; }
-/* 底部表格：块源名称缩进，视觉上归属同一父源 */
-.block-indent { display: inline-block; padding-left: 14px; }
-
 /* 卡片 */
 .news-source {
   background: #fff; border: 1px solid #ececec; border-radius: 12px;
@@ -141,6 +136,24 @@ body { background: #f7f8fa; }
 .news-source li.read .tt { color: #a6acba; }
 .news-group.g-latest .news-source li.read .deepseek-btn { color: #9aa0ad; background: #f2f3f6; border-color: #e3e5ec; }
 .news-group.g-latest .news-source li.read .deepseek-btn:hover { color: #fff; background: #4e6ef2; border-color: #4e6ef2; }
+
+/* 「全部标为已读」按钮（2026-12-02）：最新卡片头部右侧、紧挨「只看未读」开关左侧。
+   用原生 button + 白底蓝字描边（与页面 A 的 .btn 同一视觉语言），明确是"可点的操作"，
+   避免与 src-tag / g-tag 那类灰底小标签混淆。尺寸压到 26px 高以内，不抬高头部 */
+.news-group.g-latest .src-head .mark-all-read {
+  flex: none; margin-left: 8px;
+  appearance: none; -webkit-appearance: none;
+  font-family: inherit; font-size: 12px; font-weight: 500; line-height: 1.4;
+  color: #4e6ef2; background: #fff;
+  border: 1px solid #c9d2f5; border-radius: 8px;
+  padding: 3px 10px; white-space: nowrap; cursor: pointer;
+  user-select: none;
+  box-shadow: 0 1px 2px rgba(31,36,48,.05);
+  transition: background .15s, border-color .15s, box-shadow .15s;
+}
+.news-group.g-latest .src-head .mark-all-read:hover { background: #f0f3ff; border-color: #a9bdf3; }
+.news-group.g-latest .src-head .mark-all-read:active { transform: translateY(1px); box-shadow: none; }
+.news-group.g-latest .src-head .mark-all-read:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(78,110,242,.25); }
 
 /* 「🔥 最新」卡片头部右侧「只看未读」开关（2026-11-09）：安卓风格小滑块（与设置区
    .switch 同风格同配色，缩小为 32×18 适配头部高度）+ 文字，点击整块切换；
@@ -244,8 +257,6 @@ body { background: #f7f8fa; }
 .settings-block label.ai-radio:hover { color: #222; }
 /* 分隔线：跳转平台区与提示词输入区之间 */
 .settings-block .prompt-divider { height: 1px; background: #e8ebf3; margin: 2px 0; }
-.settings-block .settings .live-stat { font-size: 12px; color: #0a8f3c; background: #e6f7ec; padding: 2px 8px; border-radius: 10px; margin-left: auto; }
-
 /* 圆角滑块开关（2026-10-29）：设置区复选框改为滑块控件，选中态用安卓风格的绿色。
    结构：<label class="switch-row"><span class="switch"><input type="checkbox"><span class="switch-slider"></span></span><span>文案</span></label>
    原生 input 保留（可聚焦、键盘操作、读屏语义不变），仅视觉隐藏；点击整行标签即可切换。

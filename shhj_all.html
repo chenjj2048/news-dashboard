@@ -176,13 +176,11 @@ body { background: #f7f8fa; }
   // 中途关页面最多丢这一小段增量；翻页游标每页都保存，下次可从这里续抓，不会真丢数据。
   const SAVE_EVERY_N = 100;
   const SAVE_EVERY_MS = 15000;
-  const C = window.ShhjCommon;   // 共享纯函数（docPrefix/colorFor/parseDate/dateSort 等）
+  const C = window.ShhjCommon;   // 共享纯函数（docPrefix / parseDate / escapeHtml / cleanTitle / isRecent / dateSort）
 
   // ===== 状态 =====
   let allItems = [];            // 当前缓存条目
   let activeTag = '全部';       // 当前选中标签
-  let page = 1;                 // 已加载页数
-  let sortMode = 'date';        // 全部视图：统一时间倒序（2026-08-26 用户要求，收藏不置顶）
   let autoLoading = false;      // 自动加载进行中（防抖）
   let fetching = false;         // 强制刷新进行中
 
@@ -197,7 +195,6 @@ body { background: #f7f8fa; }
   const fpBox = document.getElementById('fpBox');
   const fpFill = document.getElementById('fpFill');
   const fpText = document.getElementById('fpText');
-  function $(id) { return document.getElementById(id); }
 
   function visibleItems() {
     if (activeTag === '全部') {
@@ -486,7 +483,6 @@ body { background: #f7f8fa; }
             dirty += newCount;
             all = all.sort((a, b) => C.dateSort(a, b)).slice(0, MAX_ITEMS);
             allItems = all;
-            page = 1;
             render();
             if (dirty >= SAVE_EVERY_N || Date.now() - lastSave >= SAVE_EVERY_MS) {
               await Registry.saveCache(PARENT, all, { dur: 0, proxy: proxyPref });
@@ -505,7 +501,6 @@ body { background: #f7f8fa; }
       await Registry.saveCache(PARENT, all, { dur: 0, proxy: proxyPref });
       allItems = loadFromCache();
       Stars.prune(allItems.map(it => C.docPrefix(it)));
-      page = 1;
       render();
       const extra = failCount ? '（' + failCount + ' 页获取失败已跳过）' : '';
       showToast('已获取全部年份，共 ' + allItems.length + ' 条' + extra);
@@ -592,7 +587,6 @@ body { background: #f7f8fa; }
           dirty += newCount;
           all = all.sort((a, b) => C.dateSort(a, b)).slice(0, MAX_ITEMS);
           allItems = all;
-          page = 1;
           render();
           if (dirty >= SAVE_EVERY_N || Date.now() - lastSave >= SAVE_EVERY_MS) {
             await Registry.saveCache(PARENT, all, { dur: 0, proxy: proxyPref });
@@ -608,7 +602,6 @@ body { background: #f7f8fa; }
         all = all.sort((a, b) => C.dateSort(a, b)).slice(0, MAX_ITEMS);
         await Registry.saveCache(PARENT, all, { dur: 0, proxy: proxyPref });
         allItems = loadFromCache();
-        page = 1;
         render();
       }
       showToast('已获取 ' + year + ' 年最新条目，共 ' + loadFromCache().length + ' 条' + (failCount ? '（' + failCount + ' 页失败跳过）' : ''));
@@ -683,7 +676,7 @@ body { background: #f7f8fa; }
     }
     const tab = e.target.closest('.tab');
     if (!tab) return;
-    activeTag = tab.getAttribute('data-tag'); page = 1; render();
+    activeTag = tab.getAttribute('data-tag'); render();
     window.scrollTo(0, 0);
   });
 
@@ -736,7 +729,6 @@ body { background: #f7f8fa; }
       return;
     }
     Stars.prune(allItems.map(it => C.docPrefix(it)));
-    page = 1;
     render();
     // 打开策略：缓存 ≤1h 直接用（不联网）；>1h 仅自动获取当年条目；历年条目只手工刷新
     const c = Registry.loadCache(PARENT);

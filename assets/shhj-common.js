@@ -1,11 +1,7 @@
 /* shhj-common.js — 上海市生态环境局（沪环）两页共享逻辑
  * 主页（index.html）与页面 A（shhj_all.html）同源共用：
  *  - 文号前缀提取 docPrefix()（PREFIX_RE）
- *  - 普通标签调色板 colorFor()（按出现顺序分配 12 色）
  *  - 日期解析/清洗/排序：parseDate / escapeHtml / cleanTitle / isRecent / dateSort
- *  - 分组排序 sortByTag()（先按收藏优先级，组内时间倒序）
- *  - 收藏合并 helper mergeStars()
- * 依赖：window.NewsStars（assets/star-store.js，须先加载）
  * 页面相关（渲染/事件/滚动）留在各自页面，本文件不碰 DOM。
  */
 (function () {
@@ -20,27 +16,6 @@
     return '其他';
   }
   const PREFIX_RE = /(沪环[^\s〔\[\]()（）0-9]*)/;
-
-  // 普通标签调色板：按出现顺序分配（收藏标签不用调色板，单独配色）
-  const PALETTE = [
-    { bg: '#4e6ef2', border: '#3a54d6' },   // 蓝
-    { bg: '#17a2b8', border: '#0e8a9e' },   // 青
-    { bg: '#6f42c1', border: '#5a32a8' },   // 紫
-    { bg: '#e67e22', border: '#cf6d16' },   // 橙
-    { bg: '#27ae60', border: '#1e9c4f' },   // 绿
-    { bg: '#e74c3c', border: '#cf3a2b' },   // 红
-    { bg: '#8e44ad', border: '#7a37a8' },   // 深紫
-    { bg: '#d35400', border: '#bc4800' },   // 深橙
-    { bg: '#16a085', border: '#12896f' },   // 深青
-    { bg: '#c0392b', border: '#a93226' },   // 深红
-    { bg: '#2c3e50', border: '#1f2d3d' },   // 墨蓝
-    { bg: '#7f8c8d', border: '#6e7b7c' }    // 灰
-  ];
-  const tagColor = {};
-  function colorFor(tag) {
-    if (!tagColor[tag]) tagColor[tag] = PALETTE[Object.keys(tagColor).length % PALETTE.length];
-    return tagColor[tag];
-  }
 
   function parseDate(s) {
     const m = /^(\d{4})[-/ .](\d{1,2})[-/ .](\d{1,2})/.exec((s || '').trim());
@@ -81,32 +56,9 @@
   }
   function dateSort(a, b) { return parseDate(b.date) - parseDate(a.date); }
 
-  // 分组排序：先按收藏优先级（收藏在前，其余按名称），组内时间倒序
-  function sortByTag(arr, Stars) {
-    const starred = Stars ? Stars.ordered() : [];
-    const rank = {};
-    starred.forEach((t, i) => { rank[t] = i; });
-    const tagRank = t => (rank[t] != null ? rank[t] : 100 + t.length);
-    return arr.slice().sort((a, b) => {
-      const pa = docPrefix(a), pb = docPrefix(b);
-      if (pa !== pb) return tagRank(pa) - tagRank(pb);
-      return parseDate(b.date) - parseDate(a.date);
-    });
-  }
-
-  // 收藏合并 helper：把 stars 里「常用/收藏」旧值统一为 true（v2 单值收藏）
-  function mergeStars(stars) {
-    const out = {};
-    for (const k in stars) {
-      if (stars[k] === '常用' || stars[k] === '收藏' || stars[k] === true) out[k] = true;
-    }
-    return out;
-  }
-
   window.ShhjCommon = {
-    docPrefix: docPrefix, PREFIX_RE: PREFIX_RE, PALETTE: PALETTE,
-    colorFor: colorFor, parseDate: parseDate, escapeHtml: escapeHtml,
-    cleanTitle: cleanTitle, isRecent: isRecent, dateSort: dateSort,
-    sortByTag: sortByTag, mergeStars: mergeStars
+    docPrefix: docPrefix, PREFIX_RE: PREFIX_RE,
+    parseDate: parseDate, escapeHtml: escapeHtml,
+    cleanTitle: cleanTitle, isRecent: isRecent, dateSort: dateSort
   };
 })();
