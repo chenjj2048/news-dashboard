@@ -25,9 +25,16 @@
         if (!title) continue;
         // 需求：剔除标题包含「电梯」字样的条目
         if (title.indexOf('电梯') !== -1) continue;
-        const date = it.display_date
-          ? new Date(it.display_date).toISOString().slice(0, 10)   // 毫秒时间戳 → YYYY-MM-DD
-          : '';
+        // 日期口径（2026-10-20 修正）：display_date 是毫秒时间戳（东八区时刻），
+        // 统一按「北京时间」取日期 —— 显式 +8h 后取 UTC 日期。
+        // 旧写法 new Date(ms).toISOString() 是 UTC 口径，北京时间 0~8 点发布的条目会显示成前一天。
+        // 另容错秒级时间戳（< 1e12 视为秒）。
+        let date = '';
+        const rawTs = Number(it.display_date);
+        if (isFinite(rawTs) && rawTs > 0) {
+          const ms = rawTs < 1e12 ? rawTs * 1000 : rawTs;
+          date = new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 10);
+        }
         out.push({ date, title, url: it.url || '' });
       }
       return out;

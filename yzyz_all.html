@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>一瑜中的 · 全部文章</title>
+<link rel="stylesheet" href="assets/news.css">
+<style>
+/* ===== 一瑜中的 · 全部文章（独立页，筛选式） =====
+ * 数据链路与主页完全一致：registry.js + yzyz.js 读取同一份 IndexedDB 缓存（同源共享）。
+ * 主页一瑜中的组底「全部系列」横幅跳转本页；URL 可带 ?series=政策周观察 打开即筛选。
+ * 交互：默认「全部」= 所有条目按发布日倒序平铺（每条右侧带系列小标签）；
+ *      顶部筛选 chips 分两大类维度——大类 chip（国内/海外/其他，def.categoryOf 映射）
+ *      与具名系列 chip，点选筛选，再点同 chip 或「全部」返回。
+ * chips 规则：具名系列（条数≥2）按条数降序、按大类分段排列（段首为大类 chip）；
+ *      「其他」大类不再展开系列 chip（其主体就是无后缀条目）；flex-wrap 换行，无滚动条。
+ *      旧格式缓存里的「专题文章」在显示层映射为「其他」（无需迁移数据）。
+ * 打开流程：initStorage → 先用缓存渲染 → 后台自动补全（空缓存自动全量 /
+ *      旧格式缓存静默迁移 / 正常按 6h 刷新间隔增量）。
+ */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; font-family: -apple-system, "Microsoft YaHei", "PingFang SC", Arial, sans-serif; }
+body { background: #f7f8fa; }
+.yzyz-page { max-width: 1050px; margin: 0 auto; }
+.yzyz-fixed { position: sticky; top: 0; z-index: 10; padding: 16px 30px 10px; background: #f7f8fa; border-bottom: 1px solid #ececf0; }
+.yzyz-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid #ececf0; margin-bottom: 10px; }
+.yzyz-head .back { font-size: 13px; color: #4e6ef2; text-decoration: none; background: #eef1ff; border: 1px solid #d8defc; padding: 4px 12px; border-radius: 8px; }
+.yzyz-head .back:hover { background: #e3e8ff; }
+.yzyz-head .title { font-size: 19px; font-weight: 700; color: #1f2430; }
+.yzyz-head .sub { font-size: 12.5px; color: #7a8194; }
+.yzyz-head .sub.busy { color: #4e6ef2; }
+.yzyz-head .actions { margin-left: auto; display: flex; gap: 8px; }
+.yzyz-head .btn { font-size: 13px; color: #4e6ef2; background: #fff; border: 1px solid #c9d2f5; padding: 5px 14px; border-radius: 8px; cursor: pointer; transition: background .15s; }
+.yzyz-head .btn:hover { background: #f0f3ff; }
+.yzyz-head .btn:disabled { opacity: .5; cursor: default; }
+/* 筛选 chips：flex-wrap 自然换行，绝不出现滚动条；配色与看板主色（蓝）一致 */
+.yzyz-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 6px; }
+.yzyz-chips .chip { font-size: 12.5px; color: #444; background: #fff; border: 1px solid #e3e5ec; padding: 4px 13px; border-radius: 16px; cursor: pointer; text-decoration: none; transition: all .15s; user-select: none; }
+.yzyz-chips .chip:hover { border-color: #b9c4f2; color: #4e6ef2; }
+.yzyz-chips .chip.on { color: #fff; background: #4e6ef2; border-color: #4e6ef2; }
+.yzyz-chips .chip b { font-weight: 400; opacity: .65; margin-left: 2px; }
+/* 大类 chip：段首标记，灰底深字（比系列 chip 略重），点击筛选整个大类 */
+.yzyz-chips .cat { color: #3a4150; background: #eceef2; border-color: #eceef2; font-weight: 600; }
+.yzyz-chips .cat:hover { color: #4e6ef2; border-color: #c9d2f5; }
+.yzyz-chips .cat.on { color: #fff; background: #4e6ef2; border-color: #4e6ef2; }
+.yzyz-chips .gap { width: 6px; }   /* 大类分段间距 */
+.yzyz-scroll { padding: 14px 30px 60px; }
+/* 条目 = 块级链接整行（与 shhj_all 的 .shhj-item 同款）：悬停整行淡蓝背景，无链接式下划线 */
+.yzyz-list { background: #fff; border: 1px solid #ececf0; border-radius: 12px; overflow: hidden; }
+.yzyz-item { display: flex; align-items: center; gap: 12px; padding: 11px 16px; border-bottom: 1px solid #f2f3f7; cursor: pointer; transition: background .15s; text-decoration: none; }
+.yzyz-item:last-child { border-bottom: none; }
+.yzyz-item:hover { background: #f5f7ff; }
+.yzyz-item .d { flex: none; width: 82px; font-size: 12px; color: #9aa0ad; white-space: nowrap; }
+.yzyz-item .tt { flex: 1; color: #222; font-size: 14px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.yzyz-item .s { flex: none; font-size: 11px; color: #6b7280; background: #f0f2f7; padding: 1px 8px; border-radius: 4px; white-space: nowrap; }
+.empty-tip { padding: 60px 0; text-align: center; color: #b5bac4; font-size: 13.5px; }
+/* 点击条目的选择浮层：查看原文 / DeepSeek 解读。
+   注意必须带 [hidden] 强制隐藏规则 —— .pick-mask 的 display:flex 会覆盖 hidden 属性的
+   默认 display:none（UA 样式特异性低于类选择器），否则浮层一打开就常显且关不掉 */
+.pick-mask { position: fixed; inset: 0; background: rgba(31,36,48,.42); z-index: 100; display: flex; align-items: center; justify-content: center; }
+.pick-mask[hidden] { display: none; }
+.pick-card { background: #fff; border-radius: 14px; padding: 20px 22px 16px; width: min(480px, calc(100vw - 48px)); box-shadow: 0 10px 40px rgba(31,36,48,.25); }
+.pick-card .pick-label { font-size: 12px; color: #9aa0ad; margin-bottom: 6px; }
+.pick-card .pick-title { font-size: 14.5px; font-weight: 600; color: #1f2430; line-height: 1.5; margin-bottom: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pick-card .pick-actions { display: flex; gap: 10px; }
+.pick-card .pick-btn { flex: 1; text-align: center; font-size: 13.5px; padding: 10px 0; border-radius: 10px; cursor: pointer; text-decoration: none; transition: all .15s; }
+.pick-card .pick-btn.primary { color: #fff; background: #4e6ef2; }
+.pick-card .pick-btn.primary:hover { background: #3f5ce0; }
+.pick-card .pick-btn.alt { color: #4e6ef2; background: #fff; border: 1px solid #c9d2f5; }
+.pick-card .pick-btn.alt:hover { background: #f0f3ff; }
+.pick-card .pick-cancel { display: block; margin: 12px auto 0; background: none; border: none; color: #9aa0ad; font-size: 12.5px; cursor: pointer; }
+.pick-card .pick-cancel:hover { color: #6b7280; }
+</style>
+</head>
+<body>
+<div class="yzyz-page">
+  <div class="yzyz-fixed">
+    <div class="yzyz-head">
+      <a class="back" href="index.html">← 返回看板</a>
+      <span class="title">一瑜中的 · 全部文章</span>
+      <span class="sub" id="stat">载入中…</span>
+      <div class="actions">
+        <button class="btn" id="btnRefresh" title="按收录序增量抓新文章：从最新一页开始，遇到已缓存的条目即停。日常用，通常 1~2 个请求很快完成（缓存为空时自动转为全量）">增量更新</button>
+        <button class="btn" id="btnRebuild" title="清空本源缓存后从头抓取全部（全库约 8 页请求、约 11 秒，需本地代理在线）。怀疑漏抓或数据显示异常时用">全量重建</button>
+      </div>
+    </div>
+    <div class="yzyz-chips" id="chips"></div>
+  </div>
+  <div class="yzyz-scroll"><div id="list"></div></div>
+</div>
+
+<!-- 点击条目的选择浮层：查看原文 / DeepSeek 解读 -->
+<div class="pick-mask" id="pickMask" hidden>
+  <div class="pick-card">
+    <div class="pick-label">选择打开方式</div>
+    <div class="pick-title" id="pickTitle"></div>
+    <div class="pick-actions">
+      <a class="pick-btn primary" id="pickOpen">🔗 查看原文（微信公众号）</a>
+      <a class="pick-btn alt" id="pickDeep">🤖 DeepSeek 解读</a><!-- 文案/跳转平台由 JS 按设置区「解读跳转」动态更新，不显示悬停 tooltip -->
+    </div>
+    <button class="pick-cancel" id="pickCancel">取消（Esc）</button>
+  </div>
+</div>
+
+<script src="sources/registry.js"></script>
+<script src="sources/yzyz.js"></script>
+<script>
+(function () {
+  'use strict';
+  const Registry = window.NewsRegistry;   // 数据层（registry.js 挂载在 window.NewsRegistry，本页用短别名）
+  const def = Registry.get('yzyz');       // 本页数据源定义（fetchItems / categoryOf 用）
+  const escapeHtml = s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const $ = id => document.getElementById(id);
+  let busy = false;
+  let activeFilter = null;                // null = 全部；'cat:国内' 等 = 大类；其他值 = 系列名
+  const CAT_PREFIX = 'cat:';
+
+  function cachedItems() {
+    const c = Registry.loadCache('yzyz');
+    return (c && c.items) || [];
+  }
+  // 系列显示名：旧格式缓存里的「专题文章」映射为「其他」（数据由增量/重建自然更新，显示层兜底）
+  const seriesOfItem = it => (!it.series || it.series === '专题文章') ? '其他' : it.series;
+  const catOfItem = it => def.categoryOf(seriesOfItem(it));
+
+  // 筛选 chips 按大类分段：[大类chip][该大类下具名系列chips…]。
+  // 具名系列 = 条数≥2；「其他」大类不展开系列（其主体就是无后缀条目，由大类 chip 覆盖）。
+  // URL ?series= 指定的单条系列也补一个 chip，保证筛选态可见可取消。
+  function chipSegments(items) {
+    const bySeries = new Map(), byCat = {};
+    for (const it of items) {
+      const s = seriesOfItem(it), c = catOfItem(it);
+      bySeries.set(s, (bySeries.get(s) || 0) + 1);
+      byCat[c] = (byCat[c] || 0) + 1;
+    }
+    const segs = { '国内': [], '海外': [], '其他': [] };
+    for (const [n, c] of [...bySeries].sort((a, b) => b[1] - a[1])) {
+      if (c < 2 || n === '其他') continue;
+      const cat = def.categoryOf(n);
+      (segs[cat] || (segs['国内'])).push([n, c]);
+    }
+    const cats = ['国内', '海外', '其他'].filter(c => byCat[c]);
+    // URL ?series= 指定的单条系列（条数=1 不在默认 chips 里）补进其大类段，保证筛选态可见可取消
+    if (activeFilter && !activeFilter.startsWith(CAT_PREFIX) && activeFilter !== '其他') {
+      const name = activeFilter, cnt = bySeries.get(name) || 0;
+      const shown2 = Object.keys(segs).some(c => segs[c].some(([n]) => n === name));
+      if (!shown2 && cnt > 0) {
+        const cat = def.categoryOf(name);
+        (segs[cat] || segs['国内']).push([name, cnt]);
+      }
+    }
+    return { cats, segs, byCat };
+  }
+
+  function render() {
+    const items = cachedItems();
+    $('stat').classList.remove('busy');
+    if (!items.length) {
+      $('stat').textContent = '本地暂无缓存';
+      $('chips').innerHTML = '';
+      $('list').innerHTML = '<div class="empty-tip">本地暂无一瑜中的数据，正在自动联网抓取…<br>若长时间无变化，请确认 cors本地代理-CSharp 正在运行（已设开机自启，看托盘图标）。</div>';
+      return;
+    }
+    const { cats, segs, byCat } = chipSegments(items);
+    // 顶部统计：条数 / 大类数 / 时间跨度（缓存按发布日倒序，首条最新、末条最早）
+    $('stat').textContent = items.length + ' 条 · ' + cats.length + ' 个分类 · 最早 ' +
+      items[items.length - 1].date + ' ~ 最新 ' + items[0].date;
+    // 全部 + 各大类分段（大类 chip 段首，后跟该大类具名系列 chips）
+    let html = '<a class="chip' + (activeFilter === null ? ' on' : '') + '" data-f="">全部<b>' + items.length + '</b></a>';
+    for (const c of cats) {
+      html += '<a class="gap"></a>';
+      html += '<a class="chip cat' + (activeFilter === CAT_PREFIX + c ? ' on' : '') + '" data-f="' + CAT_PREFIX + c + '">' + c + '<b>' + (byCat[c] || 0) + '</b></a>';
+      for (const [n, cnt] of (segs[c] || [])) {
+        html += '<a class="chip' + (activeFilter === n ? ' on' : '') + '" data-f="' + escapeHtml(n) + '">' + escapeHtml(n) + '<b>' + cnt + '</b></a>';
+      }
+    }
+    $('chips').innerHTML = html;
+    // 条目列表（全部 = 发布日倒序平铺；大类/系列筛选 = 匹配条目）。
+    // 条目本身是块级链接（a.yzyz-item，与 shhj_all 的 .shhj-item 同款）：悬停整行背景、无下划线
+    let shown = items;
+    if (activeFilter) {
+      shown = activeFilter.startsWith(CAT_PREFIX)
+        ? items.filter(it => catOfItem(it) === activeFilter.slice(CAT_PREFIX.length))
+        : items.filter(it => seriesOfItem(it) === activeFilter);
+    }
+    $('list').innerHTML = shown.length ? '<div class="yzyz-list">' + shown.map(it =>
+      '<a class="yzyz-item" href="' + escapeHtml(it.url) + '" target="_blank" rel="noopener" title="' + escapeHtml(it.title) + '">' +
+      '<span class="d">' + escapeHtml(it.date) + '</span>' +
+      '<span class="tt">' + escapeHtml(it.title) + '</span>' +
+      '<span class="s">' + escapeHtml(seriesOfItem(it)) + '</span></a>'
+    ).join('') + '</div>' : '<div class="empty-tip">该筛选下暂无条目</div>';
+  }
+
+  // chips 点击（事件委托）：点大类/系列筛选，再点同 chip 或点「全部」返回
+  function onChipClick(e) {
+    const chip = e.target.closest('[data-f]');
+    if (!chip || busy) return;
+    const f = chip.getAttribute('data-f') || null;
+    activeFilter = (activeFilter === f) ? null : f;
+    render();
+  }
+
+  // ---------- 点击条目 → 选择浮层：查看原文 / DeepSeek 解读 ----------
+  let pickItem = null;   // { url, title }
+  function openPick(it) {
+    pickItem = it;
+    $('pickTitle').textContent = it.title;
+    $('pickMask').hidden = false;
+  }
+  function closePick() { $('pickMask').hidden = true; }
+  // 复制（clipboard API 优先，file:// 下降级 execCommand）
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(() => legacyCopy(text));
+    } else { legacyCopy(text); }
+  }
+  function legacyCopy(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0;';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    } catch (e) {}
+  }
+  // AI 解读：拼接格式与主页「解读」按钮一致：{url}，标题：{标题}，解读下内容。{提示词}
+  // 跳转平台由设置区「解读跳转」决定（registry.js AI_TARGETS 注册表，默认 DeepSeek），与主页共用同一设置；
+  // URL 由 Registry.buildAITargetUrl 统一拼接（各平台参数机制差异见注册表注释），剪贴板始终同步复制兜底
+  function openAI() {
+    const tgt = Registry.loadAITarget();
+    const suffix = (Registry.loadPrompts().yanbao || '').trim();
+    const prompt = pickItem.url + (pickItem.title ? '，标题：' + pickItem.title : '') + '，解读下内容。' + suffix;
+    copyText(prompt);
+    showSnackbarTop('已复制，可去 ' + tgt.name + ' 粘贴');
+    window.open(Registry.buildAITargetUrl(tgt, prompt), '_blank', 'noopener');
+  }
+  // 浮层按钮文案跟随所选平台（须在 initStorage 之后调用，见下方主流程）；
+  // 悬停 tooltip（2026-11-17 用户要求）不显示 —— 按钮文案自解释
+  function syncPickDeepLabel() {
+    $('pickDeep').textContent = '🤖 ' + Registry.loadAITarget().name + ' 解读';
+  }
+  $('pickOpen').addEventListener('click', () => { closePick(); if (pickItem) window.open(pickItem.url, '_blank', 'noopener'); });
+  $('pickDeep').addEventListener('click', () => { closePick(); if (pickItem) openAI(); });
+  $('pickCancel').addEventListener('click', closePick);
+  $('pickMask').addEventListener('click', e => { if (e.target === e.currentTarget) closePick(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('pickMask').hidden) closePick(); });
+  // 条目点击拦截（#list 稳定节点委托）：阻止 a 默认跳转，改弹选择浮层
+  $('list').addEventListener('click', e => {
+    const item = e.target.closest('a.yzyz-item');
+    if (!item || busy) return;
+    e.preventDefault();
+    openPick({ url: item.getAttribute('href'), title: item.getAttribute('title') || item.textContent.trim() });
+  });
+
+  function setBusy(text) {
+    busy = true;
+    [$('btnRefresh'), $('btnRebuild')].forEach(b => { b.disabled = true; });
+    $('stat').textContent = text;
+    $('stat').classList.add('busy');
+  }
+  function setDone() {
+    busy = false;
+    [$('btnRefresh'), $('btnRebuild')].forEach(b => { b.disabled = false; });
+  }
+
+  // 抓取并重渲染。force=true 绕过刷新间隔；rebuild=true 先清空本源缓存（fetchMulti 对空缓存自动全量）；
+  // silent=true 后台静默：不占用顶部状态文本、失败不弹提示（打开页面的自动检查用），
+  // 且带 20s 等待上限 —— 超时后页面先不等（抓取仍在后台继续，写完缓存下次打开即生效）。
+  const AUTO_TIMEOUT_MS = 20000;
+  function withTimeout(p, ms) {
+    let timer;
+    return Promise.race([p, new Promise(res => { timer = setTimeout(() => res(undefined), ms); })])
+      .finally(() => clearTimeout(timer));
+  }
+  async function runUpdate(force, rebuild, silent) {
+    busy = true;
+    [$('btnRefresh'), $('btnRebuild')].forEach(b => { b.disabled = true; });
+    if (!silent) $('stat').textContent = force ? '联网抓取中…' : '按刷新间隔检查更新中…';
+    try {
+      if (rebuild) await Registry.clearCache('yzyz');   // 必须等 IndexedDB 删除落盘，否则迟到的删除会清掉新抓的缓存
+      const run = Registry.fetchItems(def, force);
+      const r = silent ? await withTimeout(run, AUTO_TIMEOUT_MS) : await run;
+      if (r === undefined) return;                      // 静默检查超时：后台仍在抓，页面先恢复展示
+      if (!r) showSnackbarTop('更新失败（本地代理未启动或网络异常），已保留本地缓存');
+      else if (r.emptyProbe) showSnackbarTop('抓取成功，暂无新文章');
+    } catch (e) {
+      showSnackbarTop('更新出错：' + (e && e.message));
+    } finally {
+      busy = false;
+      [$('btnRefresh'), $('btnRebuild')].forEach(b => { b.disabled = false; });
+      render();
+    }
+  }
+
+  // 本地代理在线预判（与 registry 相同的 /healthz 探测，1.5s 超时）：
+  // 打开页面的自动检查只信本地代理 —— 公共代理抓 reportify 既慢又不可靠，不值得拖住页面
+  async function localProxyAlive() {
+    try {
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 1500);
+      try {
+        const r = await fetch('http://127.0.0.1:8999/healthz', { cache: 'no-store', signal: ac.signal });
+        return r.status < 500;
+      } finally { clearTimeout(timer); }
+    } catch (e) { return false; }
+  }
+
+  function showSnackbarTop(msg) {
+    const el = document.createElement('div');
+    el.textContent = msg;
+    el.style.cssText = 'position:fixed;top:18px;left:50%;transform:translateX(-50%);background:#333;color:#fff;font-size:13px;padding:8px 18px;border-radius:8px;z-index:99;';
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 4000);
+  }
+
+  $('btnRefresh').addEventListener('click', () => { if (!busy) runUpdate(true); });
+  $('btnRebuild').addEventListener('click', () => {
+    if (busy) return;
+    if (confirm('清空一瑜中的本地缓存并重新抓取全部？\n\n· 全库约 8 页请求、约 11 秒，需本地代理在线\n· 用于怀疑漏抓或数据显示异常时')) runUpdate(true, true);
+  });
+  $('chips').addEventListener('click', onChipClick);
+
+  (async () => {
+    try {
+      // URL ?series= 打开即筛选（与主页联动）
+      const target = new URLSearchParams(location.search).get('series');
+      if (target) activeFilter = target;
+      await Registry.initStorage();
+      syncPickDeepLabel();                         // 浮层「🤖 xx 解读」文案跟随设置区所选平台
+      render();                                    // ① 先用本地缓存立即显示
+      const items = cachedItems();
+      const legacy = items.length > 0 && items.some(it => !it.series);   // 旧格式（系列信息补全前的缓存）
+      if (!items.length) {
+        setBusy('自动全量抓取中…');
+        try { await Registry.fetchItems(def, true); } catch (e) {}
+        setDone(); render();                       // ② 空缓存：打开即自动全量
+      } else if (legacy) {
+        setBusy('检测到旧格式缓存，补全系列信息中…');
+        try { await Registry.fetchItems(def, true); } catch (e) {}
+        setDone(); render();                       // ③ 旧格式：静默迁移补全（一次性）
+      } else if (await localProxyAlive()) {
+        await runUpdate(false, false, true);       // ④ 正常缓存 + 本地代理在线：后台静默按间隔增量（间隔内不联网）
+      }                                            // ④' 代理不在线：纯缓存展示，不发起联网抓取
+    } catch (err) {
+      // 任何初始化错误都可见化，绝不静默卡死
+      $('stat').textContent = '页面初始化失败：' + (err && err.message);
+      $('stat').classList.add('busy');
+      $('list').innerHTML = '<div class="empty-tip">初始化出错：<br>' + escapeHtml(String((err && err.stack) || err)) + '</div>';
+    }
+  })();
+})();
+</script>
+</body>
+</html>
